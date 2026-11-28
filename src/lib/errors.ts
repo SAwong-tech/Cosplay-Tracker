@@ -1,0 +1,22 @@
+export function describeError(error: unknown, fallback = '同步未完成。'): string {
+  const message = readMessage(error)
+  if (/invalid login credentials/i.test(message)) return '電郵或密碼不正確。'
+  if (/email not confirmed/i.test(message)) return '請先到信箱確認電郵，然後再登入。'
+  if (/already registered|already been registered/i.test(message)) return '此電郵已註冊，請直接登入。'
+  if (/user already exists/i.test(message)) return '此電郵已註冊，請直接登入。'
+  if (/permission denied|42501|row-level security|new row violates/i.test(message)) {
+    return `沒有權限寫入這筆資料。請確認已登入，且已執行資料庫 migration。${message}`
+  }
+  if (/does not exist|PGRST205|schema cache|Could not find the table/i.test(message)) {
+    return `雲端資料表尚未就緒。請在 Supabase 執行 supabase/migrations 裡的 SQL。${message}`
+  }
+  return message || fallback
+}
+
+function readMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') {
+    return error.message
+  }
+  return ''
+}

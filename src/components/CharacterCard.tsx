@@ -1,0 +1,364 @@
+import { useState, type FormEvent } from 'react'
+import { useStudio } from '../context/StudioContext'
+import type { Character, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
+import { HANDMADE_CATEGORIES, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
+import { hkMonth } from '../lib/dates'
+import { prepPercent } from '../lib/domain'
+import { AssetList } from './AssetList'
+import { messageOf, ProgressBar, useConfirm } from './ui'
+
+const STATUS_LABEL: Record<CharacterStatus, string> = {
+  wishlist: '靈感池',
+  preparing: '籌備中',
+  cosplayed: '已出待出片',
+  archived: '已完結',
+}
+
+export function CharacterCard({ character }: { character: Character }) {
+  const { data, saveChecklistItem, deleteChecklistItem, deleteCharacter } = useStudio()
+  const { ask, dialog } = useConfirm()
+  const items = data.checklistItems
+    .filter((item) => item.characterId === character.id)
+    .slice()
+    .sort((left, right) => left.sortOrder - right.sortOrder)
+  const shopping = items.filter((item) => item.listType === 'shopping')
+  const handmade = items.filter((item) => item.listType === 'handmade')
+  const percent = prepPercent(items)
+  const doneCount = items.filter((item) => item.done).length
+
+  return (
+    <article className="card">
+      <div className="split">
+        <div>
+          <h3>{character.name}</h3>
+          <p className="muted">{character.series || '未填作品'}</p>
+        </div>
+        <span className="tag">{STATUS_LABEL[character.status]}</span>
+      </div>
+      <div className="meta">
+        {character.version ? <span className="tag">{character.version}</span> : <span className="tag">未填版本</span>}
+        <span className="tag">{character.gender === 'female' ? 'Female' : 'Male'}</span>
+        <span className="tag">{character.expectedMonth || '未定期份'}</span>
+        <span className="tag">{character.venue || '未定場地'}</span>
+        {character.isCollab ? <span className="tag gold">雙人合作 with frd</span> : null}
+      </div>
+      <ProgressBar value={percent ?? 0} label={percent === null ? '籌備完成度 · 尚未加入清單' : `籌備完成度 · ${doneCount}/${items.length}`} />
+      <ChecklistBlock
+        title={`🛒 購物清單 ${countLabel(shopping)}`}
+        items={shopping}
+        kind="shopping"
+        character={character}
+        onSave={saveChecklistItem}
+        onDelete={(id) => ask('刪除清單項目？', '此項目會從角色卡片移除。', () => deleteChecklistItem(id))}
+      />
+      <ChecklistBlock
+        title={`✂️ 手作／整毛 ${countLabel(handmade)}`}
+        items={handmade}
+        kind="handmade"
+        character={character}
+        onSave={saveChecklistItem}
+        onDelete={(id) => ask('刪除清單項目？', '此項目會從角色卡片和整毛月曆移除。', () => deleteChecklistItem(id))}
+      />
+      <details className="list-block" open>
+        <summary>IG 素材</summary>
+        <AssetList characterId={character.id} igPostId={null} match="character" />
+      </details>
+      <div className="row-actions" style={{ marginTop: 12 }}>
+        <EditCharacter character={character} />
+        <button
+          className="btn danger"
+          type="button"
+          onClick={() =>
+            ask(
+              '刪除角色？',
+              '會一併刪除購物與手作／整毛清單。已連結的 IG 內容和出角會保留，但不再綁定此角色。',
+              () => deleteCharacter(character.id),
+            )
+          }
+        >
+          刪除
+        </button>
+      </div>
+      {dialog}
+    </article>
+  )
+}
+
+function countLabel(items: { done: boolean }[]): string {
+  if (items.length === 0) return '0'
+  return `${items.filter((item) => item.done).length}/${items.length}`
+}
+
+function ChecklistBlock({
+  title,
+  items,
+  kind,
+  character,
+  onSave,
+  onDelete,
+}: {
+  title: string
+  items: ReturnType<typeof useStudio>['data']['checklistItems']
+  kind: 'shopping' | 'handmade'
+  character: Character
+  onSave: ReturnType<typeof useStudio>['saveChecklistItem']
+  onDelete: (id: string) => void
+}) {
+  const [label, setLabel] = useState('')
+  const [category, setCategory] = useState(kind === 'shopping' ? 'costume' : 'craft')
+  const [month, setMonth] = useState(character.expectedMonth || hkMonth())
+  const [priority, setPriority] = useState(2)
+  const [error, setError] = useState<string | null>(null)
+
+  async function add(event: FormEvent) {
+    event.preventDefault()
+    setError(null)
+    try {
+      await onSave({
+        characterId: character.id,
+        listType: kind,
+        category,
+        label,
+        done: false,
+        scheduleMonth: kind === 'handmade' && category === 'wig' ? month : '',
+        priority: kind === 'handmade' ? priority : 2,
+      })
+      setLabel('')
+    } catch (caught) {
+      setError(messageOf(caught))
+    }
+  }
+
+  return (
+    <details className="list-block" open>
+      <summary>{title}</summary>
+      <div className="stack">
+        {items.length === 0 ? <p className="muted">尚未加入項目。</p> : null}
+        {items.map((item) => (
+          <div className="check-row" key={item.id}>
+            <input
+              type="checkbox"
+              checked={item.done}
+              aria-label={`完成 ${item.label}`}
+              onChange={() =>
+                void onSave(
+                  {
+                    characterId: item.characterId,
+                    listType: item.listType,
+                    category: item.category,
+                    label: item.label,
+                    done: !item.done,
+                    scheduleMonth: item.scheduleMonth,
+                    priority: item.priority,
+                  },
+                  item,
+                )
+              }
+            />
+            <input
+              className="inline-label"
+              aria-label="項目名稱"
+              defaultValue={item.label}
+              key={`${item.id}-${item.updatedAt}`}
+              onBlur={(event) => {
+                const next = event.target.value.trim()
+                if (!next || next === item.label) {
+                  event.target.value = item.label
+                  return
+                }
+                void onSave(
+                  {
+                    characterId: item.characterId,
+                    listType: item.listType,
+                    category: item.category,
+                    label: next,
+                    done: item.done,
+                    scheduleMonth: item.scheduleMonth,
+                    priority: item.priority,
+                  },
+                  item,
+                )
+              }}
+            />
+            <div className="inline-actions">
+              <span className="tag">{kind === 'shopping' ? shoppingLabel(item.category) : handmadeLabel(item.category)}</span>
+              {item.category === 'wig' ? <span className="tag">{item.scheduleMonth || '未排月'} · {priorityLabel(item.priority)}</span> : null}
+              <button className="btn quiet" type="button" onClick={() => onDelete(item.id)}>
+                刪除
+              </button>
+            </div>
+          </div>
+        ))}
+        <form className="add-row" onSubmit={(event) => void add(event)}>
+          {kind === 'shopping' ? (
+            <select value={category} aria-label="購物分類" onChange={(event) => setCategory(event.target.value as ShoppingCategory)}>
+              {SHOPPING_CATEGORIES.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select value={category} aria-label="手作或整毛" onChange={(event) => setCategory(event.target.value as HandmadeCategory)}>
+              {HANDMADE_CATEGORIES.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder={kind === 'shopping' ? '例如：雲肩' : '例如：修剪劉海'} aria-label="新項目" />
+          {kind === 'handmade' && category === 'wig' ? (
+            <>
+              <input type="month" value={month} aria-label="整毛月份" onChange={(event) => setMonth(event.target.value)} />
+              <select value={priority} aria-label="優先" onChange={(event) => setPriority(Number(event.target.value))}>
+                <option value={1}>高</option>
+                <option value={2}>中</option>
+                <option value={3}>低</option>
+              </select>
+            </>
+          ) : null}
+          <button className="btn quiet" type="submit">
+            加入
+          </button>
+        </form>
+        {error ? <p className="form-error">{error}</p> : null}
+      </div>
+    </details>
+  )
+}
+
+function EditCharacter({ character }: { character: Character }) {
+  const { saveCharacter } = useStudio()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button className="btn quiet" type="button" onClick={() => setOpen(true)}>
+        編輯
+      </button>
+      {open ? (
+        <CharacterForm
+          title="編輯角色"
+          initial={character}
+          onClose={() => setOpen(false)}
+          onSubmit={async (draft) => {
+            await saveCharacter(draft, character.id)
+            setOpen(false)
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
+
+export function CharacterForm({
+  title,
+  initial,
+  onClose,
+  onSubmit,
+}: {
+  title: string
+  initial: {
+    name: string
+    series: string
+    version: string
+    gender: Character['gender']
+    status: CharacterStatus
+    expectedMonth: string
+    venue: string
+    isCollab: boolean
+  }
+  onClose: () => void
+  onSubmit: (draft: {
+    name: string
+    series: string
+    version: string
+    gender: Character['gender']
+    status: CharacterStatus
+    expectedMonth: string
+    venue: string
+    isCollab: boolean
+  }) => Promise<void>
+}) {
+  const [draft, setDraft] = useState(initial)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    try {
+      await onSubmit(draft)
+    } catch (caught) {
+      setError(messageOf(caught))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <form className="modal" onSubmit={(event) => void submit(event)} onMouseDown={(event) => event.stopPropagation()}>
+        <h2>{title}</h2>
+        {error ? <p className="form-error">{error}</p> : null}
+        <label className="field">
+          <span>角色名稱</span>
+          <input required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} autoFocus />
+        </label>
+        <label className="field">
+          <span>作品</span>
+          <input value={draft.series} onChange={(event) => setDraft({ ...draft, series: event.target.value })} />
+        </label>
+        <label className="field">
+          <span>版本（私服 / 古風 / 性轉，或自訂）</span>
+          <input value={draft.version} onChange={(event) => setDraft({ ...draft, version: event.target.value })} />
+        </label>
+        <div className="pill-row" style={{ marginBottom: 12 }}>
+          {VERSION_SUGGESTIONS.map((version) => (
+            <button key={version} className={draft.version === version ? 'pill on' : 'pill'} type="button" onClick={() => setDraft({ ...draft, version })}>
+              {version}
+            </button>
+          ))}
+        </div>
+        <div className="pill-row" style={{ marginBottom: 12 }}>
+          <button className={draft.gender === 'female' ? 'pill on' : 'pill'} type="button" onClick={() => setDraft({ ...draft, gender: 'female' })}>
+            Female
+          </button>
+          <button className={draft.gender === 'male' ? 'pill on' : 'pill'} type="button" onClick={() => setDraft({ ...draft, gender: 'male' })}>
+            Male
+          </button>
+        </div>
+        <label className="field">
+          <span>狀態</span>
+          <select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as CharacterStatus })}>
+            <option value="wishlist">靈感池 Wishlist</option>
+            <option value="preparing">籌備中 Preparing</option>
+            <option value="cosplayed">已出待出片 Cosplayed</option>
+            <option value="archived">已完結 Archived</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>預計月份</span>
+          <input type="month" value={draft.expectedMonth} onChange={(event) => setDraft({ ...draft, expectedMonth: event.target.value })} />
+        </label>
+        <label className="field">
+          <span>場地</span>
+          <input value={draft.venue} onChange={(event) => setDraft({ ...draft, venue: event.target.value })} />
+        </label>
+        <label className="check-line">
+          <input type="checkbox" checked={draft.isCollab} onChange={(event) => setDraft({ ...draft, isCollab: event.target.checked })} />
+          <span>雙人合作 with frd</span>
+        </label>
+        <div className="row-actions">
+          <button className="btn quiet" type="button" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn primary" type="submit" disabled={saving}>
+            儲存角色
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
