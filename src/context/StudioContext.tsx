@@ -1,0 +1,600 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { createClient } from '@supabase/supabase-js'
+import type {
+  AppData,
+  Appearance,
+  AppearanceDraft,
+  AssetDraft,
+  Character,
+  CharacterDraft,
+  ChecklistDraft,
+  ChecklistItem,
+  ConnectionSettings,
+  Goal,
+  IgAsset,
+  IgPost,
+  Lens,
+  LensDraft,
+  PostDraft,
+} from '../types'
+import { mergeData, parseBackup, serializeBackup } from '../lib/backup'
+import { STORAGE_BUCKET } from '../lib/constants'
+import { hkDate } from '../lib/dates'
+import {
+  countRecords,
+  deleteInData,
+  emptyData,
+  upsertInData,
+  type DataKey,
+} from '../lib/domain'
+import { describeError } from '../lib/errors'
+import { createId, nowIso } from '../lib/id'
+import { blobToDataUrl, compressImage } from '../lib/image'
+import { loadLocal, resolveInitialSettings, saveLocal, saveSettings } from '../lib/local'
+import { DB_TABLE, type DbRow } from '../lib/mappers'
+import {
+  alignGoalIds,
+  applyRemoteChange,
+  clearRemote,
+  fetchAll,
+  pushAll,
+  rowFromDb,
+  rowToDb,
+  subscribeChanges,
+  type RemoteChange,
+} from '../lib/remote'
+
+interface StudioContextValue {
+  ready: boolean
+  mode: 'local' | 'remote'
+  email: string | null
+  data: AppData
+  syncError: string | null
+  realtimeNotice: string | null
+  localBackupCount: number
+  clearSyncError: () => void
+  saveConnection: (settings: ConnectionSettings) => void
+  settings: ConnectionSettings
+  signIn: (email: string, password: string) => Promise<void>
+  signUp: (email: string, password: string) => Promise<string>
+  signOut: () => Promise<void>
+  uploadLocalToCloud: () => Promise<void>
+  saveCharacter: (draft: CharacterDraft, existingId?: string) => Promise<void>
+  deleteCharacter: (id: string) => Promise<void>
+  saveChecklistItem: (draft: ChecklistDraft, existing?: ChecklistItem) => Promise<void>
+  deleteChecklistItem: (id: string) => Promise<void>
+  savePost: (draft: PostDraft, existing?: IgPost) => Promise<void>
+  deletePost: (id: string) => Promise<void>
+  saveAsset: (draft: AssetDraft) => Promise<void>
+  deleteAsset: (id: string) => Promise<void>
+  saveLens: (draft: LensDraft, existing?: Lens) => Promise<void>
+  deleteLens: (id: string) => Promise<void>
+  saveAppearance: (draft: AppearanceDraft, existing?: Appearance) => Promise<void>
+  deleteAppearance: (id: string) => Promise<void>
+  saveGoal: (year: number, igTarget: number) => Promise<void>
+  importData: (raw: string, how: 'merge' | 'replace') => Promise<void>
+  exportJson: () => string
+  resolveAssetUrl: (asset: IgAsset) => Promise<string>
+}
+
+const StudioContext = createContext<StudioContextValue | null>(null)
+
+export function StudioProvider({ children }: { children: ReactNode }) {
+  const [settings, setSettings] = useState<ConnectionSettings>(() => resolveInitialSettings())
+  const [data, setData] = useState<AppData>(emptyData)
+  const [ready, setReady] = useState(false)
+  const [session, setSession] = useState<Session | null>(null)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [realtimeNotice, setRealtimeNotice] = useState<string | null>(null)
+  const [localBackupCount, setLocalBackupCount] = useState(0)
+  const dataRef = useRef(data)
+  const sessionRef = useRef<Session | null>(null)
+  const clientRef = useRef<SupabaseClient | null>(null)
+  const modeRef = useRef<'local' | 'remote'>('local')
+  const suppressRef = useRef(false)
+  const queueRef = useRef(Promise.resolve())
+
+  const mode: 'local' | 'remote' = settings.url.trim() && settings.anonKey.trim() ? 'remote' : 'local'
+  modeRef.current = mode
+  sessionRef.current = session
+
+  function remember(next: AppData) {
+    dataRef.current = next
+    setData(next)
+    if (modeRef.current === 'local') saveLocal(next)
+  }
+
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = queueRef.current.then(task, task)
+    queueRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    let unsubscribeAuth = () => {}
+    let unsubscribeChannel = () => {}
+    setReady(false)
+    setSyncError(null)
+    setRealtimeNotice(null)
+    setLocalBackupCount(countRecords(readLocalQuietly()))
+
+    if (mode === 'local') {
+      clientRef.current = null
+      setSession(null)
+      const loaded = loadLocal()
+      dataRef.current = loaded
+      setData(loaded)
+      setReady(true)
+      return () => {
+        cancelled = true
+      }
+    }
+
+    const client = createClient(settings.url.trim(), settings.anonKey.trim(), {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce',
+      },
+    })
+    clientRef.current = client
+
+    const { data: authData } = client.auth.onAuthStateChange((event, nextSession) => {
+      if (cancelled) return
+      setSession(nextSession)
+      sessionRef.current = nextSession
+      if (!nextSession) {
+        unsubscribeChannel()
+        unsubscribeChannel = () => {}
+        dataRef.current = emptyData()
+        setData(emptyData())
+        setReady(true)
+        return
+      }
+      if (event === 'TOKEN_REFRESHED') return
+      window.setTimeout(() => {
+        if (cancelled) return
+        void loadRemote()
+      }, 0)
+    })
+    unsubscribeAuth = () => {
+      authData.subscription.unsubscribe()
+    }
+
+    async function loadRemote() {
+      try {
+        const loaded = await fetchAll(client)
+        if (cancelled) return
+        dataRef.current = loaded
+        setData(loaded)
+        unsubscribeChannel()
+        const userId = sessionRef.current?.user.id
+        if (userId) {
+          unsubscribeChannel = subscribeChanges(
+            client,
+            userId,
+            (table, change) => {
+              if (suppressRef.current || cancelled) return
+              setData((current) => {
+                const next = applyRemoteChange(current, table, change as RemoteChange)
+                dataRef.current = next
+                return next
+              })
+            },
+            (notice) => {
+              if (!cancelled) setRealtimeNotice(notice)
+            },
+          )
+        }
+        setSyncError(null)
+      } catch (error) {
+        if (!cancelled) setSyncError(describeError(error))
+      } finally {
+        if (!cancelled) setReady(true)
+      }
+    }
+
+    return () => {
+      cancelled = true
+      unsubscribeAuth()
+      unsubscribeChannel()
+    }
+  }, [mode, settings.url, settings.anonKey])
+
+  async function commit(key: DataKey, operation: 'upsert' | 'delete', row: { id: string }) {
+    await enqueue(async () => {
+      const previous = dataRef.current
+      const next = operation === 'delete' ? deleteInData(previous, key, row.id) : upsertInData(previous, key, row)
+      try {
+        remember(next)
+      } catch (error) {
+        dataRef.current = previous
+        setData(previous)
+        const message = describeError(error)
+        setSyncError(message)
+        throw new Error(message)
+      }
+      if (modeRef.current === 'local') return
+      const client = clientRef.current
+      const userId = sessionRef.current?.user.id
+      if (!client || !userId) {
+        remember(previous)
+        const message = '請先在設定登入，資料才會寫入雲端。'
+        setSyncError(message)
+        throw new Error(message)
+      }
+      try {
+        if (operation === 'delete') {
+          await removeStoredFiles(client, previous, key, row.id)
+          const { error } = await client.from(DB_TABLE[key]).delete().eq('id', row.id)
+          if (error) throw error
+          return
+        }
+        const { data: saved, error } = await client
+          .from(DB_TABLE[key])
+          .upsert(rowToDb(key, row, userId))
+          .select()
+          .single()
+        if (error) throw error
+        const mapped = rowFromDb(key, saved as DbRow)
+        const merged = upsertInData(dataRef.current, key, mapped)
+        dataRef.current = merged
+        setData(merged)
+      } catch (error) {
+        remember(previous)
+        const message = describeError(error)
+        setSyncError(message)
+        throw new Error(message)
+      }
+    })
+  }
+
+  async function saveCharacter(draft: CharacterDraft, existingId?: string) {
+    const name = draft.name.trim()
+    if (!name) throw new Error('請填寫角色名稱。')
+    const existing = existingId ? dataRef.current.characters.find((item) => item.id === existingId) : undefined
+    const now = nowIso()
+    const row: Character = {
+      id: existing?.id ?? createId(),
+      name,
+      series: draft.series.trim(),
+      version: draft.version.trim(),
+      gender: draft.gender,
+      status: draft.status,
+      expectedMonth: draft.expectedMonth,
+      venue: draft.venue.trim(),
+      isCollab: draft.isCollab,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }
+    await commit('characters', 'upsert', row)
+  }
+
+  async function saveChecklistItem(draft: ChecklistDraft, existing?: ChecklistItem) {
+    const label = draft.label.trim()
+    if (!label) throw new Error('請填寫項目名稱。')
+    if (draft.listType === 'shopping' && !draft.characterId) throw new Error('購物項目需要連着一個角色。')
+    if (draft.listType === 'shopping' && !['costume', 'wig', 'shoes', 'socks', 'props'].includes(draft.category)) {
+      throw new Error('購物分類需要是服裝、假髮、鞋、襪或道具。')
+    }
+    if (draft.listType === 'handmade' && !['craft', 'wig'].includes(draft.category)) {
+      throw new Error('手作分類需要是手作或整毛。')
+    }
+    const now = nowIso()
+    const siblings = dataRef.current.checklistItems.filter(
+      (item) => item.characterId === draft.characterId && item.listType === draft.listType,
+    )
+    const sortOrder = existing?.sortOrder ?? siblings.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1
+    const row: ChecklistItem = {
+      id: existing?.id ?? createId(),
+      characterId: draft.characterId,
+      listType: draft.listType,
+      category: draft.category,
+      label,
+      done: draft.done,
+      scheduleMonth: draft.listType === 'handmade' ? draft.scheduleMonth : '',
+      priority: draft.priority <= 1 ? 1 : draft.priority >= 3 ? 3 : 2,
+      sortOrder,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }
+    await commit('checklistItems', 'upsert', row)
+  }
+
+  async function savePost(draft: PostDraft, existing?: IgPost) {
+    const title = draft.title.trim()
+    if (!title) throw new Error('請填寫內容標題。')
+    if (!draft.characterId) throw new Error('請選擇角色。')
+    const now = nowIso()
+    let publishedOn = draft.publishedOn
+    if (draft.status === 'published' && !publishedOn) publishedOn = hkDate()
+    const row: IgPost = {
+      id: existing?.id ?? createId(),
+      characterId: draft.characterId,
+      title,
+      status: draft.status,
+      contentTypes: draft.contentTypes,
+      caption: draft.caption,
+      publishedOn,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }
+    await commit('igPosts', 'upsert', row)
+  }
+
+  async function saveAsset(draft: AssetDraft) {
+    let url = draft.url.trim()
+    let storagePath = ''
+    const id = createId()
+    const now = nowIso()
+    if (url && !isSafeUrl(url)) throw new Error('圖片網址需要是 http 或 https 連結。')
+    if (draft.file) {
+      const blob = await compressImage(draft.file)
+      if (modeRef.current === 'local') {
+        url = await blobToDataUrl(blob)
+      } else {
+        const client = clientRef.current
+        const userId = sessionRef.current?.user.id
+        if (!client || !userId) throw new Error('請先在設定登入，再上傳圖片。')
+        storagePath = `${userId}/${id}.jpg`
+        const { error } = await client.storage.from(STORAGE_BUCKET).upload(storagePath, blob, {
+          contentType: 'image/jpeg',
+          upsert: false,
+        })
+        if (error) throw new Error(describeError(error))
+        url = ''
+      }
+    }
+    if (!url && !storagePath) throw new Error('請貼上圖片網址或選擇圖片。')
+    const row: IgAsset = {
+      id,
+      characterId: draft.characterId,
+      igPostId: draft.igPostId,
+      label: draft.label.trim(),
+      url,
+      storagePath,
+      createdAt: now,
+      updatedAt: now,
+    }
+    try {
+      await commit('igAssets', 'upsert', row)
+    } catch (error) {
+      if (storagePath && clientRef.current) {
+        await clientRef.current.storage.from(STORAGE_BUCKET).remove([storagePath])
+      }
+      throw error
+    }
+  }
+
+  async function saveLens(draft: LensDraft, existing?: Lens) {
+    const colour = draft.colour.trim()
+    if (!colour) throw new Error('請填寫美瞳顏色。')
+    if (!Number.isFinite(draft.cycleDays) || draft.cycleDays < 1 || draft.cycleDays > 3650) {
+      throw new Error('佩戴週期請介乎 1 至 3650 日。')
+    }
+    const now = nowIso()
+    const row: Lens = {
+      id: existing?.id ?? createId(),
+      colour,
+      cycleDays: Math.round(draft.cycleDays),
+      openedOn: draft.openedOn,
+      notes: draft.notes.trim(),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }
+    await commit('lenses', 'upsert', row)
+  }
+
+  async function saveAppearance(draft: AppearanceDraft, existing?: Appearance) {
+    const title = draft.title.trim()
+    if (!title) throw new Error('請填寫出角名稱。')
+    if (!draft.eventDate) throw new Error('請選擇出角日期。')
+    const now = nowIso()
+    const row: Appearance = {
+      id: existing?.id ?? createId(),
+      characterId: draft.characterId,
+      title,
+      eventDate: draft.eventDate,
+      venue: draft.venue.trim(),
+      notes: draft.notes.trim(),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }
+    await commit('appearances', 'upsert', row)
+  }
+
+  async function saveGoal(year: number, igTarget: number) {
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error('年份請介乎 2000 至 2100。')
+    if (!Number.isInteger(igTarget) || igTarget < 1 || igTarget > 999) throw new Error('目標篇數請介乎 1 至 999。')
+    const existing = dataRef.current.goals.find((goal) => goal.year === year)
+    const now = nowIso()
+    let id = existing?.id ?? createId()
+    if (modeRef.current === 'remote' && clientRef.current && sessionRef.current) {
+      const aligned = await alignGoalIds(clientRef.current, sessionRef.current.user.id, [
+        {
+          id,
+          year,
+          igTarget,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        },
+      ])
+      id = aligned[0]?.id ?? id
+    }
+    const row: Goal = {
+      id,
+      year,
+      igTarget,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }
+    await commit('goals', 'upsert', row)
+  }
+
+  async function importRecords(incoming: AppData, how: 'merge' | 'replace') {
+    await enqueue(async () => {
+      if (modeRef.current === 'local') {
+        remember(how === 'replace' ? incoming : mergeData(dataRef.current, incoming))
+        return
+      }
+      const client = clientRef.current
+      const userId = sessionRef.current?.user.id
+      if (!client || !userId) throw new Error('請先在設定登入，再匯入雲端。')
+      suppressRef.current = true
+      try {
+        if (how === 'replace') await clearRemote(client, userId)
+        const base = how === 'replace' ? emptyData() : await fetchAll(client)
+        const next = how === 'replace' ? incoming : mergeData(base, incoming)
+        await pushAll(client, userId, next)
+        const fresh = await fetchAll(client)
+        dataRef.current = fresh
+        setData(fresh)
+        setSyncError(null)
+      } catch (error) {
+        const message = describeError(error)
+        setSyncError(message)
+        throw new Error(message)
+      } finally {
+        suppressRef.current = false
+      }
+    })
+  }
+
+  const value: StudioContextValue = {
+    ready,
+    mode,
+    email: session?.user.email ?? null,
+    data,
+    syncError,
+    realtimeNotice,
+    localBackupCount,
+    settings,
+    clearSyncError: () => setSyncError(null),
+    saveConnection: (next) => {
+      const url = next.url.trim()
+      const anonKey = next.anonKey.trim()
+      if (Boolean(url) !== Boolean(anonKey)) {
+        throw new Error('請同時填寫 Supabase URL 與 anon key，或兩邊都留空以使用本機模式。')
+      }
+      if (url && !isAcceptableProjectUrl(url)) {
+        throw new Error('Supabase URL 需要是 https 網址，或本機的 http://localhost。')
+      }
+      if (anonKey && anonKey.length < 20) throw new Error('anon key 看起來太短。')
+      const saved = { url, anonKey }
+      saveSettings(saved)
+      setSettings(saved)
+    },
+    signIn: async (email, password) => {
+      const client = clientRef.current
+      if (!client) throw new Error('請先儲存 Supabase 連線。')
+      const { error } = await client.auth.signInWithPassword({ email: email.trim(), password })
+      if (error) throw new Error(describeError(error))
+    },
+    signUp: async (email, password) => {
+      const client = clientRef.current
+      if (!client) throw new Error('請先儲存 Supabase 連線。')
+      if (password.length < 6) throw new Error('密碼至少 6 個字元。')
+      const { data: created, error } = await client.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}` },
+      })
+      if (error) throw new Error(describeError(error))
+      if (!created.session) return '帳號已建立。請到信箱按確認連結，然後回來登入。'
+      return '已登入，資料會開始同步。'
+    },
+    signOut: async () => {
+      const client = clientRef.current
+      if (!client) return
+      const { error } = await client.auth.signOut()
+      if (error) throw new Error(describeError(error))
+    },
+    uploadLocalToCloud: async () => {
+      const local = readLocalQuietly()
+      if (countRecords(local) === 0) throw new Error('本機沒有可上傳的資料。')
+      await importRecords(local, 'merge')
+    },
+    saveCharacter,
+    deleteCharacter: (id) => commit('characters', 'delete', { id }),
+    saveChecklistItem,
+    deleteChecklistItem: (id) => commit('checklistItems', 'delete', { id }),
+    savePost,
+    deletePost: (id) => commit('igPosts', 'delete', { id }),
+    saveAsset,
+    deleteAsset: (id) => commit('igAssets', 'delete', { id }),
+    saveLens,
+    deleteLens: (id) => commit('lenses', 'delete', { id }),
+    saveAppearance,
+    deleteAppearance: (id) => commit('appearances', 'delete', { id }),
+    saveGoal,
+    importData: async (raw, how) => {
+      await importRecords(parseBackup(raw), how)
+    },
+    exportJson: () => serializeBackup(dataRef.current),
+    resolveAssetUrl: async (asset) => {
+      if (asset.url) return asset.url
+      const client = clientRef.current
+      if (!asset.storagePath || !client) return ''
+      const { data: signed, error } = await client.storage.from(STORAGE_BUCKET).createSignedUrl(asset.storagePath, 60 * 60)
+      if (error || !signed?.signedUrl) return ''
+      return signed.signedUrl
+    },
+  }
+
+  return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>
+}
+
+export function useStudio(): StudioContextValue {
+  const value = useContext(StudioContext)
+  if (!value) throw new Error('StudioProvider 未掛載。')
+  return value
+}
+
+function readLocalQuietly(): AppData {
+  try {
+    return loadLocal()
+  } catch {
+    return emptyData()
+  }
+}
+
+function isAcceptableProjectUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+    return url.protocol === 'https:' || (url.protocol === 'http:' && local)
+  } catch {
+    return false
+  }
+}
+
+function isSafeUrl(value: string): boolean {
+  if (value.startsWith('data:image/')) return true
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
+async function removeStoredFiles(client: SupabaseClient, data: AppData, key: DataKey, id: string) {
+  const paths: string[] = []
+  if (key === 'igAssets') {
+    const asset = data.igAssets.find((item) => item.id === id)
+    if (asset?.storagePath) paths.push(asset.storagePath)
+  }
+  if (key === 'igPosts') {
+    data.igAssets.forEach((asset) => {
+      if (asset.igPostId === id && asset.storagePath) paths.push(asset.storagePath)
+    })
+  }
+  if (paths.length === 0) return
+  await client.storage.from(STORAGE_BUCKET).remove(paths)
+}

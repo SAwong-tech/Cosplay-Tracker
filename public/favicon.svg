@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Cosplay Control Studio">
+  <rect width="64" height="64" rx="16" fill="#e0decd"/>
+  <ellipse cx="32" cy="34" rx="18" ry="20" fill="#d2c296" opacity="0.45"/>
+  <path fill="#d2c296" d="M32 10c7 10 11 20 9 32-1 8-4 15-9 20-5-5-8-12-9-20  -2-12 2-22 9-32z"/>
+  <path d="M32 16v34" stroke="#ab9b8e" stroke-width="1.2" fill="none"/>
+  <path d="M32 24c-6 3-9 6-11 9M32 30c-7 3-10 6-13 10M32 24c6 3 9 6 11 9M32 30c7 3 10 6 13 10" stroke="#f7f4ec" stroke-width="1" fill="none" stroke-linecap="round"/>
+</svg>

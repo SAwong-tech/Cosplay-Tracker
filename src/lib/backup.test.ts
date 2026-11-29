@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+import { mergeData, parseBackup, serializeBackup } from './backup'
+import { emptyData } from './domain'
+import { isUuid } from './id'
+import type { AppData, Character } from '../types'
+
+describe('JSON backup and character-list import', () => {
+  it('round-trips a full backup', () => {
+    const data = emptyData()
+    const character: Character = {
+      id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+      name: '甘雨',
+      series: '原神',
+      version: '私服',
+      gender: 'female',
+      status: 'preparing',
+      expectedMonth: '2026-12',
+      venue: 'C3',
+      isCollab: false,
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-02T00:00:00.000Z',
+    }
+    data.characters.push(character)
+    const parsed = parseBackup(serializeBackup(data))
+    expect(parsed.characters).toEqual([character])
+  })
+
+  it('imports a nested character list and remaps non-uuid ids inside a flat backup', () => {
+    const parsed = parseBackup(
+      JSON.stringify([
+        {
+          角色: '胡桃',
+          作品: '原神',
+          版本: '古風',
+          性別: '女',
+          狀態: '籌備中',
+          預計月份: '2026-08',
+          場地: 'Comiket',
+          雙人: '是',
+          shopping: ['服裝: 外套', '假髮', { category: '鞋', label: '木屐', done: true }],
+          handmade: [{ label: '染色', category: '整毛', month: '2026-07', priority: 1 }],
+        },
+      ]),
+    )
+    expect(parsed.characters).toHaveLength(1)
+    expect(parsed.characters[0]).toMatchObject({
+      name: '胡桃',
+      series: '原神',
+      version: '古風',
+      gender: 'female',
+      status: 'preparing',
+      expectedMonth: '2026-08',
+      venue: 'Comiket',
+      isCollab: true,
+    })
+    expect(parsed.checklistItems.map((item) => [item.listType, item.category, item.label, item.done])).toEqual([
+      ['shopping', 'costume', '外套', false],
+      ['shopping', 'wig', '假髮', false],
+      ['shopping', 'shoes', '木屐', true],
+      ['handmade', 'wig', '染色', false],
+    ])
+    expect(parsed.checklistItems[3]?.scheduleMonth).toBe('2026-07')
+    expect(parsed.checklistItems[3]?.priority).toBe(1)
+
+    const flat = parseBackup(
+      JSON.stringify({
+        characters: [{ id: 'ganyu', name: '甘雨', series: '', version: '', gender: 'female', status: 'wishlist', expectedMonth: '', venue: '', isCollab: false, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
+        checklistItems: [{ id: 'skirt', characterId: 'ganyu', listType: 'shopping', category: 'costume', label: '裙子', done: false, scheduleMonth: '', priority: 2, sortOrder: 1, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
+        igPosts: [],
+        igAssets: [],
+        lenses: [],
+        appearances: [],
+        goals: [],
+      }),
+    )
+    expect(isUuid(flat.characters[0]?.id ?? '')).toBe(true)
+    expect(flat.checklistItems[0]?.characterId).toBe(flat.characters[0]?.id)
+  })
+
+  it('keeps the newer row when merging and rejects invalid JSON', () => {
+    const older = emptyData()
+    const newer = emptyData()
+    older.lenses.push(lens('2026-01-01T00:00:00.000Z', '舊'))
+    newer.lenses.push(lens('2026-02-01T00:00:00.000Z', '新'))
+    const merged = mergeData(older, newer)
+    expect(merged.lenses).toHaveLength(1)
+    expect(merged.lenses[0]?.colour).toBe('新')
+    expect(() => parseBackup('{')).toThrow(/JSON/)
+  })
+})
+
+function lens(updatedAt: string, colour: string): AppData['lenses'][number] {
+  return {
+    id: 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb',
+    colour,
+    cycleDays: 30,
+    openedOn: '2026-11-01',
+    notes: '',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt,
+  }
+}
