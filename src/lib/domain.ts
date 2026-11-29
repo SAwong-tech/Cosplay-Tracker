@@ -140,9 +140,19 @@ export function isWigTask(item: ChecklistItem): boolean {
   return item.listType === 'handmade' && item.category === 'wig'
 }
 
+export function characterLabel(character: Pick<Character, 'name' | 'version'>): string {
+  const version = character.version.trim()
+  return version ? `${character.name} · ${version}` : character.name
+}
+
 export function characterName(characters: Character[], id: string | null): string {
   if (!id) return '未連結角色'
-  return characters.find((item) => item.id === id)?.name ?? '未連結角色'
+  const character = characters.find((item) => item.id === id)
+  return character ? characterLabel(character) : '未連結角色'
+}
+
+export function sortedCharacters(characters: Character[]): Character[] {
+  return characters.slice().sort((left, right) => characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant'))
 }
 
 export function assetsForCharacter(assets: IgAsset[], characterId: string): IgAsset[] {

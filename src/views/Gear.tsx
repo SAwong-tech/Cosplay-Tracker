@@ -3,7 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { Lens } from '../types'
 import { LENS_CYCLES, cycleLabel, priorityLabel } from '../lib/constants'
 import { countdownLabel, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, hkMonth, knownCycle, lensExpiry, shiftMonth } from '../lib/dates'
-import { characterName, compareLenses, isWigTask, sortWigTasks } from '../lib/domain'
+import { characterLabel, characterName, compareLenses, isWigTask, sortedCharacters, sortWigTasks } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { EmptyState, Field, Modal, cx, messageOf, useConfirm } from '../components/ui'
 
@@ -160,9 +160,9 @@ export function Gear() {
                 }
               >
                 <option value="">不連結角色</option>
-                {data.characters.map((character) => (
+                {sortedCharacters(data.characters).map((character) => (
                   <option key={character.id} value={character.id}>
-                    {character.name}
+                    {characterLabel(character)}
                   </option>
                 ))}
               </select>
@@ -254,9 +254,9 @@ function WigForm({ month }: { month: string }) {
         <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="例如：修剪空氣劉海" aria-label="整毛項目" required />
         <select value={characterId} aria-label="角色" onChange={(event) => setCharacterId(event.target.value)}>
           <option value="">不連結角色</option>
-          {data.characters.map((character) => (
+          {sortedCharacters(data.characters).map((character) => (
             <option key={character.id} value={character.id}>
-              {character.name}
+              {characterLabel(character)}
             </option>
           ))}
         </select>

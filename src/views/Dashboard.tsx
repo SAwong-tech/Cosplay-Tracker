@@ -4,12 +4,14 @@ import type { Appearance, TabId } from '../types'
 import { cycleLabel } from '../lib/constants'
 import { countdownLabel, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, hkMonth, hkYear, lensExpiry } from '../lib/dates'
 import {
+  characterLabel,
   characterName,
   compareLenses,
   goalForYear,
   isWigTask,
   pastAppearances,
   publishedInYear,
+  sortedCharacters,
   sortWigTasks,
   upcomingAppearances,
 } from '../lib/domain'
@@ -267,9 +269,9 @@ function AppearanceForm({
         <Field label="角色（可留空）">
           <select value={characterId} onChange={(event) => setCharacterId(event.target.value)}>
             <option value="">不連結角色</option>
-            {data.characters.map((character) => (
+            {sortedCharacters(data.characters).map((character) => (
               <option key={character.id} value={character.id}>
-                {character.name}
+                {characterLabel(character)}
               </option>
             ))}
           </select>

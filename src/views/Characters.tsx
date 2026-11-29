@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStudio } from '../context/StudioContext'
-import type { CharacterStatus, Gender } from '../types'
+import type { Character, CharacterStatus, Gender } from '../types'
 import { CHARACTER_STATUSES } from '../lib/constants'
-import { matchesCharacterFilters } from '../lib/domain'
+import { characterLabel, matchesCharacterFilters, sortedCharacters } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { CharacterCard, CharacterForm } from '../components/CharacterCard'
 import { EmptyState } from '../components/ui'
@@ -15,11 +15,13 @@ export function Characters() {
   const [missingHandmade, setMissingHandmade] = useState(false)
   const [collabOnly, setCollabOnly] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [openedId, setOpenedId] = useState<string | null>(null)
 
   const filters = { genders, missingShopping, missingHandmade, collabOnly }
   const visible = data.characters
     .filter((character) => character.status === status && matchesCharacterFilters(character, data.checklistItems, filters))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.name.localeCompare(right.name, 'zh-Hant'))
+  const opened = data.characters.find((character) => character.id === openedId) ?? null
 
   function toggleGender(gender: Gender) {
     setGenders((current) => (current.includes(gender) ? current.filter((item) => item !== gender) : [...current, gender]))
@@ -27,7 +29,7 @@ export function Characters() {
 
   return (
     <>
-      <PageIntro title="角色管理中心" lede="由靈感到完結。每張卡片收着版本、場地、購物、手作整毛，以及 IG 素材。" />
+      <PageIntro title="角色管理中心" lede="由靈感到完結。名單可以一次搜尋全部角色；點名稱打開完整卡片。每張卡片仍然收着版本、場地、購物、手作整毛，以及 IG 素材。" />
       <div className="segment" role="tablist" aria-label="角色狀態">
         {CHARACTER_STATUSES.map((item) => {
           const count = data.characters.filter((character) => character.status === item.id).length
@@ -67,6 +69,7 @@ export function Characters() {
           新增角色
         </button>
       </div>
+      {data.characters.length > 0 ? <CharacterDirectory characters={data.characters} onOpen={setOpenedId} /> : null}
       {visible.length === 0 ? (
         <EmptyState
           title="這格還是空白的"
@@ -90,6 +93,83 @@ export function Characters() {
           }}
         />
       ) : null}
+      {opened ? <CharacterSheet character={opened} onClose={() => setOpenedId(null)} /> : null}
     </>
+  )
+}
+
+function statusLabel(status: CharacterStatus): string {
+  return CHARACTER_STATUSES.find((item) => item.id === status)?.label ?? status
+}
+
+function CharacterDirectory({ characters, onOpen }: { characters: Character[]; onOpen: (id: string) => void }) {
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase('zh-Hant')
+  const listed = sortedCharacters(characters).filter((character) => {
+    if (!needle) return true
+    const haystack = `${character.name} ${character.version} ${statusLabel(character.status)}`.toLocaleLowerCase('zh-Hant')
+    return haystack.includes(needle)
+  })
+
+  return (
+    <section className="directory" aria-label="角色名單">
+      <h2 className="directory-title">角色名單</h2>
+      <p className="muted directory-lede">全部 {characters.length} 個角色，跨過每個狀態。點名稱打開卡片。</p>
+      <label className="field">
+        <span>搜尋名稱或版本</span>
+        <input
+          type="search"
+          value={query}
+          placeholder="例如：夏以畫 或 古風"
+          aria-label="搜尋角色"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </label>
+      {listed.length === 0 ? (
+        <p className="muted">沒有符合的角色。</p>
+      ) : (
+        <div className="directory-scroll">
+          <ul className="directory-list">
+            {listed.map((character) => (
+              <li key={character.id}>
+                <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
+                  <span className="directory-name">{characterLabel(character)}</span>
+                  <span className="tag">{statusLabel(character.status)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function CharacterSheet({ character, onClose }: { character: Character; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div
+        className="modal character-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${characterLabel(character)} 角色卡片`}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="sheet-close">
+          <button className="btn quiet" type="button" onClick={onClose}>
+            關閉
+          </button>
+        </div>
+        <CharacterCard character={character} />
+      </div>
+    </div>
   )
 }
