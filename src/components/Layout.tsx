@@ -108,7 +108,6 @@ function Brand() {
     <div className="brand">
       <Feather />
       <div className="brand-copy">
-        <p className="eyebrow">微睡みの天使</p>
         <p className="brand-name">
           <span className="ink-cocoa">Cosplay </span>
           <span className="ink-veil">Control </span>
