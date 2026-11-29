@@ -310,13 +310,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   async function savePost(draft: PostDraft, existing?: IgPost) {
     const title = draft.title.trim()
     if (!title) throw new Error('請填寫內容標題。')
-    if (!draft.characterId) throw new Error('請選擇角色。')
     const now = nowIso()
     let publishedOn = draft.publishedOn
     if (draft.status === 'published' && !publishedOn) publishedOn = hkDate()
     const row: IgPost = {
       id: existing?.id ?? createId(),
-      characterId: draft.characterId,
+      characterId: draft.characterId?.trim() || null,
       title,
       status: draft.status,
       contentTypes: draft.contentTypes,

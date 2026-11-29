@@ -77,6 +77,62 @@ describe('JSON backup and character-list import', () => {
     expect(flat.checklistItems[0]?.characterId).toBe(flat.characters[0]?.id)
   })
 
+  it('keeps IG posts with or without a character', () => {
+    const characterId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa'
+    const parsed = parseBackup(
+      JSON.stringify({
+        characters: [
+          {
+            id: characterId,
+            name: '夏以畫',
+            series: '',
+            version: '古風',
+            gender: 'female',
+            status: 'cosplayed',
+            expectedMonth: '',
+            venue: '',
+            isCollab: false,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        checklistItems: [],
+        igPosts: [
+          {
+            id: 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb',
+            characterId: null,
+            title: '合作相',
+            status: 'published',
+            contentTypes: ['pics'],
+            caption: '',
+            publishedOn: '2026-11-01',
+            createdAt: '2026-11-01T00:00:00.000Z',
+            updatedAt: '2026-11-01T00:00:00.000Z',
+          },
+          {
+            id: 'cccccccc-cccc-7ccc-8ccc-cccccccccccc',
+            characterId,
+            title: '自己的',
+            status: 'published',
+            contentTypes: [],
+            caption: '',
+            publishedOn: '2026-11-02',
+            createdAt: '2026-11-02T00:00:00.000Z',
+            updatedAt: '2026-11-02T00:00:00.000Z',
+          },
+        ],
+        igAssets: [],
+        lenses: [],
+        appearances: [],
+        goals: [],
+      }),
+    )
+    expect(parsed.igPosts.map((post) => [post.title, post.characterId, post.status, post.publishedOn])).toEqual([
+      ['合作相', null, 'published', '2026-11-01'],
+      ['自己的', characterId, 'published', '2026-11-02'],
+    ])
+  })
+
   it('keeps the newer row when merging and rejects invalid JSON', () => {
     const older = emptyData()
     const newer = emptyData()

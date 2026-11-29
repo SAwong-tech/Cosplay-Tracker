@@ -3,6 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { ContentType, IgPost, IgStatus } from '../types'
 import { CONTENT_TYPES, IG_STATUSES, contentLabel } from '../lib/constants'
 import { hkDate } from '../lib/dates'
+import { characterLabel, characterName, sortedCharacters } from '../lib/domain'
 import { AssetList } from '../components/AssetList'
 import { PageIntro } from '../components/Layout'
 import { EmptyState, Field, Modal, messageOf, useConfirm } from '../components/ui'
@@ -18,7 +19,7 @@ export function IgStudio() {
 
   return (
     <>
-      <PageIntro title="IG 內容排程" lede="每則內容都連着一個角色，由未拍攝走到已發佈。文案靈感寫在卡片上。" />
+      <PageIntro title="IG 內容排程" lede="每則內容可以連結自己的角色，也可以不連結，用來放合作相。由未拍攝走到已發佈，文案靈感寫在卡片上。" />
       <div className="pill-row" style={{ marginBottom: 14 }}>
         <button className={filter === 'all' ? 'pill on' : 'pill'} type="button" onClick={() => setFilter('all')}>
           全部 {data.igPosts.length}
@@ -30,15 +31,10 @@ export function IgStudio() {
         ))}
       </div>
       <div className="row-actions" style={{ marginBottom: 14 }}>
-        <button className="btn primary" type="button" onClick={() => setCreating(true)} disabled={data.characters.length === 0}>
+        <button className="btn primary" type="button" onClick={() => setCreating(true)}>
           新增內容
         </button>
       </div>
-      {data.characters.length === 0 ? (
-        <div className="notice">
-          <p>IG 每一則都要連結角色。請先到角色管理中心建立角色。</p>
-        </div>
-      ) : null}
       {posts.length === 0 ? (
         <EmptyState title="這個狀態未有內容" body="新增一則，或改看其他狀態。" />
       ) : (
@@ -91,16 +87,17 @@ function IgCard({ post }: { post: IgPost }) {
         <h3>{post.title}</h3>
         <span className="tag">{IG_STATUSES.find((item) => item.id === post.status)?.label}</span>
       </div>
+      <p className="muted">{characterName(data.characters, post.characterId)}</p>
       <label className="field">
         <span>角色</span>
         <select
           value={post.characterId ?? ''}
           onChange={(event) => void patch({ characterId: event.target.value || null })}
         >
-          <option value="">請選擇角色</option>
-          {data.characters.map((character) => (
+          <option value="">不連結角色</option>
+          {sortedCharacters(data.characters).map((character) => (
             <option key={character.id} value={character.id}>
-              {character.name}
+              {characterLabel(character)}
             </option>
           ))}
         </select>
@@ -149,7 +146,7 @@ function IgCard({ post }: { post: IgPost }) {
 function PostForm({ onClose }: { onClose: () => void }) {
   const { data, savePost } = useStudio()
   const [title, setTitle] = useState('')
-  const [characterId, setCharacterId] = useState(data.characters[0]?.id ?? '')
+  const [characterId, setCharacterId] = useState('')
   const [status, setStatus] = useState<IgStatus>('unshot')
   const [types, setTypes] = useState<ContentType[]>([])
   const [caption, setCaption] = useState('')
@@ -159,7 +156,7 @@ function PostForm({ onClose }: { onClose: () => void }) {
     event.preventDefault()
     setError(null)
     try {
-      await savePost({ characterId, title, status, contentTypes: types, caption, publishedOn: '' })
+      await savePost({ characterId: characterId || null, title, status, contentTypes: types, caption, publishedOn: '' })
       onClose()
     } catch (caught) {
       setError(messageOf(caught))
@@ -173,11 +170,12 @@ function PostForm({ onClose }: { onClose: () => void }) {
         <Field label="標題">
           <input required value={title} onChange={(event) => setTitle(event.target.value)} autoFocus />
         </Field>
-        <Field label="角色">
-          <select required value={characterId} onChange={(event) => setCharacterId(event.target.value)}>
-            {data.characters.map((character) => (
+        <Field label="角色（可留空）">
+          <select value={characterId} onChange={(event) => setCharacterId(event.target.value)}>
+            <option value="">不連結角色</option>
+            {sortedCharacters(data.characters).map((character) => (
               <option key={character.id} value={character.id}>
-                {character.name}
+                {characterLabel(character)}
               </option>
             ))}
           </select>

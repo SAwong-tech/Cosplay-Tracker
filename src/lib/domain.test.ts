@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { hkDate, addDays, diffDays, expiryState, lensExpiry } from './dates'
 import {
+  characterLabel,
+  characterName,
   emptyData,
   goalForYear,
   matchesCharacterFilters,
   prepPercent,
   publishedInYear,
+  sortedCharacters,
   withoutCharacter,
 } from './domain'
 import { createId, isUuid } from './id'
@@ -106,6 +109,34 @@ describe('prep, filters, and the yearly IG goal', () => {
     ]
     expect(publishedInYear(posts, 2026)).toBe(2)
     expect(goalForYear([], 2026)).toEqual({ year: 2026, igTarget: 80, id: null })
+  })
+
+  it('counts published posts that are not linked to a character', () => {
+    const linked = '11111111-1111-7111-8111-111111111111'
+    const posts: IgPost[] = [
+      post({ status: 'published', publishedOn: '2026-03-01', characterId: null }),
+      post({ status: 'published', publishedOn: '2026-04-01', characterId: linked }),
+      post({ status: 'draft', publishedOn: '2026-05-01', characterId: null }),
+      post({ status: 'published', publishedOn: '2025-12-01', characterId: null }),
+    ]
+    expect(publishedInYear(posts, 2026)).toBe(2)
+  })
+
+  it('labels a character with name and version, and keeps unlinked posts unnamed', () => {
+    const antique = character({ name: '夏以畫', version: '古風' })
+    const plain = character({
+      id: '22222222-2222-7222-8222-222222222222',
+      name: '夏以畫',
+      version: '   ',
+    })
+    const characters = [antique, plain]
+    expect(characterLabel(antique)).toBe('夏以畫 · 古風')
+    expect(characterLabel(plain)).toBe('夏以畫')
+    expect(characterName(characters, antique.id)).toBe('夏以畫 · 古風')
+    expect(characterName(characters, plain.id)).toBe('夏以畫')
+    expect(characterName(characters, null)).toBe('未連結角色')
+    expect(characterName(characters, '33333333-3333-7333-8333-333333333333')).toBe('未連結角色')
+    expect(sortedCharacters(characters).map((item) => item.id)).toEqual([plain.id, antique.id])
   })
 
   it('unlinks IG posts when a character is deleted and removes that character lists', () => {
