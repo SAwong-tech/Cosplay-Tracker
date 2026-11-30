@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mergeData, parseBackup, serializeBackup } from './backup'
-import { emptyData } from './domain'
+import { emptyData, publishedInYear } from './domain'
 import { isUuid } from './id'
 import type { AppData, Character } from '../types'
 
@@ -130,6 +130,112 @@ describe('JSON backup and character-list import', () => {
     expect(parsed.igPosts.map((post) => [post.title, post.characterId, post.status, post.publishedOn])).toEqual([
       ['合作相', null, 'published', '2026-11-01'],
       ['自己的', characterId, 'published', '2026-11-02'],
+    ])
+  })
+
+  it('keeps 出片 checklist items on a character and leaves the yearly IG count to posts', () => {
+    const characterId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa'
+    const parsed = parseBackup(
+      JSON.stringify({
+        characters: [
+          {
+            id: characterId,
+            name: '艾蓮·喬',
+            series: '',
+            version: '',
+            gender: 'female',
+            status: 'cosplayed',
+            expectedMonth: '',
+            venue: '',
+            isCollab: false,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        checklistItems: [
+          {
+            id: 'dddddddd-dddd-7ddd-8ddd-dddddddddddd',
+            characterId,
+            listType: 'shopping',
+            category: 'costume',
+            label: '外套',
+            done: false,
+            scheduleMonth: '',
+            priority: 2,
+            sortOrder: 1,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'eeeeeeee-eeee-7eee-8eee-eeeeeeeeeeee',
+            characterId,
+            listType: 'publish',
+            category: 'look',
+            label: '同行任務',
+            done: true,
+            scheduleMonth: '',
+            priority: 2,
+            sortOrder: 1,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'ffffffff-ffff-7fff-8fff-ffffffffffff',
+            characterId,
+            listType: 'publish',
+            category: 'custom',
+            label: 'y2k',
+            done: false,
+            scheduleMonth: '2026-08',
+            priority: 1,
+            sortOrder: 2,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: '12121212-1212-7212-8212-121212121212',
+            characterId: null,
+            listType: 'publish',
+            category: 'look',
+            label: '唔應該入',
+            done: true,
+            scheduleMonth: '',
+            priority: 2,
+            sortOrder: 3,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        igPosts: [
+          {
+            id: 'abababab-abab-7aba-8aba-abababababab',
+            characterId,
+            title: '未發佈',
+            status: 'draft',
+            contentTypes: [],
+            caption: '',
+            publishedOn: '',
+            createdAt: '2026-06-01T00:00:00.000Z',
+            updatedAt: '2026-06-01T00:00:00.000Z',
+          },
+        ],
+        igAssets: [],
+        lenses: [],
+        appearances: [],
+        goals: [],
+      }),
+    )
+    expect(parsed.checklistItems.map((item) => [item.listType, item.label, item.done, item.category, item.scheduleMonth])).toEqual([
+      ['shopping', '外套', false, 'costume', ''],
+      ['publish', '同行任務', true, 'look', ''],
+      ['publish', 'y2k', false, 'look', ''],
+    ])
+    expect(publishedInYear(parsed.igPosts, 2026)).toBe(0)
+    const again = parseBackup(serializeBackup(parsed))
+    expect(again.checklistItems.map((item) => [item.listType, item.label, item.done])).toEqual([
+      ['shopping', '外套', false],
+      ['publish', '同行任務', true],
+      ['publish', 'y2k', false],
     ])
   })
 

@@ -7,7 +7,7 @@ Wong Sarina（香港）嘅個人角色工作室。用「微睡みの天使」低
 ## 功能
 
 1. **總覽儀表板**：年度 IG 目標（預設 80 篇，年份同目標可改）、Colour Con 到期卡（30 日內用 `#d2c296`，已過期用淡紅）、本月整毛優先、即將出角。
-2. **角色管理中心**：靈感池、籌備中、已出待出片、已完結。另有可搜尋嘅角色名單，按呢四個狀態分組，組內再按名稱同版本排列；撳名稱就打開該角色完整卡片。篩選 Female / Male、尚欠購物、尚欠手作/整毛、雙人合作 with frd。每張卡有角色名、作品、版本（私服 / 古風 / 性轉或自訂）、預計月份、場地、購物清單（服裝 / 假髮 / 鞋 / 襪 / 道具）、手作／整毛清單、自動籌備完成度，以及連結嘅 IG 素材。
+2. **角色管理中心**：靈感池、籌備中、已出待出片、已完結。另有可搜尋嘅角色名單，按呢四個狀態分組，組內再按名稱同版本排列；撳名稱就打開該角色完整卡片。篩選 Female / Male、尚欠購物、尚欠手作/整毛、雙人合作 with frd。每張卡有角色名、作品、版本（私服 / 古風 / 性轉或自訂）、預計月份、場地、購物清單（服裝 / 假髮 / 鞋 / 襪 / 道具）、手作／整毛清單、出片清單（同一角色可以有多個造型，例如同行任務、y2k）、自動籌備完成度，以及連結嘅 IG 素材。出片清單只係角色卡上嘅核對，唔會計入年度 IG 目標，亦唔會自動改角色狀態。
 3. **IG 內容排程**：每則內容可以連結一個角色，亦可以揀「不連結角色」（例如合作相）。狀態係未拍攝、修圖剪輯中、📲 IG Draft、✅ 已發佈。類型標籤係 Pics、Reel、Dance、妝轉、仿拍、Vlog、CP、Day/Night。每張卡有 Caption 文案靈感。未連結角色而狀態為已發佈的帖，仍然計入年度出片目標。
 4. **美瞳與假髮管家**：美瞳顏色、佩戴週期、開封日，到期日自動係開封日加週期日數。整毛清單按月排列。
 5. **設定**：`SUPABASE_URL`、`SUPABASE_ANON_KEY`、匯出 JSON 備份、匯入 JSON 資料。刪除都要確認。
@@ -76,7 +76,7 @@ iPhone / iPad Safari：用分享 → 加至主畫面。Manifest 係 `standalone`
 
 ## Supabase 接手
 
-Migration：`supabase/migrations/20261128180000_cosplay_control_studio.sql`
+Migration：先 `supabase/migrations/20261128180000_cosplay_control_studio.sql`，再 `supabase/migrations/20261130040000_checklist_publish_items.sql`。已經行過第一份嘅專案，只需再行第二份。第二份只放寬 `checklist_items` 嘅檢查，加入 `list_type = publish`。
 
 喺 SQL Editor 整份執行，或者用 Supabase CLI `supabase db push`。新表要有明確 `GRANT` 先至會經 Data API 見到。
 
@@ -117,22 +117,22 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 
 ### `checklist_items`
 
-購物同手作／整毛共用一張表。
+購物、手作／整毛，同出片清單共用一張表。
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
-| `character_id` | uuid | 購物必須有角色。整毛可以空，代表未連結角色。刪角色時 cascade |
-| `list_type` | text | `shopping` 或 `handmade` |
-| `category` | text | 購物：`costume` `wig` `shoes` `socks` `props`。手作：`craft` 或 `wig` |
-| `label` | text | 項目名稱 |
-| `done` | boolean | 已完成 |
-| `schedule_month` | text | 只有整毛先可以有，格式 `YYYY-MM`。購物必須係 null |
-| `priority` | integer | 1 高、2 中、3 低 |
+| `character_id` | uuid | 購物同出片必須有角色。整毛可以空，代表未連結角色。刪角色時 cascade |
+| `list_type` | text | `shopping`、`handmade` 或 `publish` |
+| `category` | text | 購物：`costume` `wig` `shoes` `socks` `props`。手作：`craft` 或 `wig`。出片固定係 `look`，畫面只顯示名稱 |
+| `label` | text | 項目名稱。出片可以寫造型，例如同行任務、y2k |
+| `done` | boolean | 已完成。剔出片清單唔會計入年度 IG 目標 |
+| `schedule_month` | text | 只有整毛先可以有，格式 `YYYY-MM`。購物同出片必須係 null |
+| `priority` | integer | 1 高、2 中、3 低。出片固定係 2，畫面唔顯示 |
 | `sort_order` | integer | 卡片入面嘅次序 |
 
-籌備完成度 = 該角色購物加手作已完成數量 ÷ 總數，四捨五入。兩張清單都空就顯示「尚未加入清單」，唔當 0%。「尚欠購物／尚欠手作」係指仲有未剔嘅項目。
+籌備完成度 = 該角色購物加手作已完成數量 ÷ 總數，四捨五入。出片清單唔計入完成度。兩張籌備清單都空就顯示「尚未加入清單」，唔當 0%。「尚欠購物／尚欠手作」係指仲有未剔嘅項目。
 
-本月整毛優先，同美瞳頁嘅月份板，都係 `list_type = handmade` 而且 `category = wig`。
+本月整毛優先，同美瞳頁嘅月份板，都係 `list_type = handmade` 而且 `category = wig`。出片清單唔會出現喺整毛月曆。
 
 索引：`(user_id, character_id)`，以及有月份嘅 `(user_id, schedule_month)`。
 
@@ -264,4 +264,4 @@ PWA 用 `vite-plugin-pwa`。Service worker 嘅 navigation fallback 係 `/Cosplay
 
 ## English
 
-Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, and Instagram planning. Instagram posts can stay unlinked from a character and still count toward the yearly goal once published. The character page includes a searchable name directory, grouped by status, that opens the full card. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
+Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, and Instagram planning. Instagram posts can stay unlinked from a character and still count toward the yearly goal once published. The character page includes a searchable name directory, grouped by status, that opens the full card. Each character card has a 出片 checklist; checking those items does not change the yearly Instagram goal. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.

@@ -2,11 +2,13 @@ export type Gender = 'female' | 'male'
 
 export type CharacterStatus = 'wishlist' | 'preparing' | 'cosplayed' | 'archived'
 
-export type ListType = 'shopping' | 'handmade'
+export type ListType = 'shopping' | 'handmade' | 'publish'
 
 export type ShoppingCategory = 'costume' | 'wig' | 'shoes' | 'socks' | 'props'
 
 export type HandmadeCategory = 'craft' | 'wig'
+
+export type PublishCategory = 'look'
 
 export type IgStatus = 'unshot' | 'editing' | 'draft' | 'published'
 

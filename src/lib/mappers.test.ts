@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { postFromDb, postToDb } from './mappers'
-import type { IgPost } from '../types'
+import { checklistFromDb, checklistToDb, postFromDb, postToDb } from './mappers'
+import type { ChecklistItem, IgPost } from '../types'
 
 const userId = '99999999-9999-7999-8999-999999999999'
 
@@ -33,3 +33,40 @@ describe('IG post character mapping', () => {
     expect(postFromDb(row)).toMatchObject({ characterId, title: '合作相', status: 'published' })
   })
 })
+
+describe('checklist mapping', () => {
+  it('round-trips a publish item without turning it into shopping', () => {
+    const characterId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa'
+    const publish = checklist({ listType: 'publish', category: 'look', label: '同行任務', done: true, scheduleMonth: '2026-08' })
+    const row = checklistToDb({ ...publish, characterId }, userId)
+    expect(row).toMatchObject({
+      list_type: 'publish',
+      category: 'look',
+      label: '同行任務',
+      done: true,
+      character_id: characterId,
+      schedule_month: null,
+    })
+    expect(checklistFromDb(row)).toMatchObject({ listType: 'publish', category: 'look', label: '同行任務', done: true, scheduleMonth: '' })
+
+    const shopping = checklistToDb(checklist({ listType: 'shopping', category: 'costume', label: '外套' }), userId)
+    expect(checklistFromDb(shopping).listType).toBe('shopping')
+  })
+})
+
+function checklist(partial: Partial<ChecklistItem>): ChecklistItem {
+  return {
+    id: 'dddddddd-dddd-7ddd-8ddd-dddddddddddd',
+    characterId: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+    listType: 'shopping',
+    category: 'costume',
+    label: '外套',
+    done: false,
+    scheduleMonth: '',
+    priority: 2,
+    sortOrder: 1,
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+    ...partial,
+  }
+}
