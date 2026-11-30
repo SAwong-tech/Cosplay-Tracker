@@ -10,7 +10,7 @@ import type {
 } from '../types'
 
 export type DataKey = keyof AppData
-import { DEFAULT_IG_TARGET } from './constants'
+import { CHARACTER_STATUSES, DEFAULT_IG_TARGET } from './constants'
 import { hkDate, lensExpiry } from './dates'
 
 export interface CharacterFilters {
@@ -153,6 +153,19 @@ export function characterName(characters: Character[], id: string | null): strin
 
 export function sortedCharacters(characters: Character[]): Character[] {
   return characters.slice().sort((left, right) => characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant'))
+}
+
+function statusRank(status: Character['status']): number {
+  const index = CHARACTER_STATUSES.findIndex((item) => item.id === status)
+  return index === -1 ? CHARACTER_STATUSES.length : index
+}
+
+export function directoryCharacters(characters: Character[]): Character[] {
+  return characters.slice().sort((left, right) => {
+    const byStatus = statusRank(left.status) - statusRank(right.status)
+    if (byStatus !== 0) return byStatus
+    return characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant')
+  })
 }
 
 export function assetsForCharacter(assets: IgAsset[], characterId: string): IgAsset[] {

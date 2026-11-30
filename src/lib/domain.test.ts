@@ -3,6 +3,7 @@ import { hkDate, addDays, diffDays, expiryState, lensExpiry } from './dates'
 import {
   characterLabel,
   characterName,
+  directoryCharacters,
   emptyData,
   goalForYear,
   matchesCharacterFilters,
@@ -137,6 +138,54 @@ describe('prep, filters, and the yearly IG goal', () => {
     expect(characterName(characters, null)).toBe('未連結角色')
     expect(characterName(characters, '33333333-3333-7333-8333-333333333333')).toBe('未連結角色')
     expect(sortedCharacters(characters).map((item) => item.id)).toEqual([plain.id, antique.id])
+  })
+
+  it('lists the directory by status tab order, then name and version', () => {
+    const preparingLate = character({
+      id: '22222222-2222-7222-8222-222222222222',
+      name: '鍾離',
+      version: '',
+      status: 'preparing',
+    })
+    const wishlist = character({
+      id: '33333333-3333-7333-8333-333333333333',
+      name: '甘雨',
+      version: '私服',
+      status: 'wishlist',
+    })
+    const archived = character({
+      id: '44444444-4444-7444-8444-444444444444',
+      name: '胡桃',
+      version: '',
+      status: 'archived',
+    })
+    const cosplayed = character({
+      id: '55555555-5555-7555-8555-555555555555',
+      name: '刻晴',
+      version: '',
+      status: 'cosplayed',
+    })
+    const antique = character({
+      id: '66666666-6666-7666-8666-666666666666',
+      name: '夏以畫',
+      version: '古風',
+      status: 'preparing',
+    })
+    const plain = character({
+      id: '77777777-7777-7777-8777-777777777777',
+      name: '夏以畫',
+      version: '   ',
+      status: 'preparing',
+    })
+    expect(directoryCharacters([preparingLate, wishlist, archived, cosplayed, antique, plain]).map((item) => [item.status, characterLabel(item)])).toEqual([
+      ['wishlist', '甘雨 · 私服'],
+      ['preparing', '夏以畫'],
+      ['preparing', '夏以畫 · 古風'],
+      ['preparing', '鍾離'],
+      ['cosplayed', '刻晴'],
+      ['archived', '胡桃'],
+    ])
+    expect(sortedCharacters([wishlist, preparingLate]).map((item) => item.name)).toEqual(['甘雨', '鍾離'])
   })
 
   it('unlinks IG posts when a character is deleted and removes that character lists', () => {

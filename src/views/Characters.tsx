@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterStatus, Gender } from '../types'
 import { CHARACTER_STATUSES } from '../lib/constants'
-import { characterLabel, matchesCharacterFilters, sortedCharacters } from '../lib/domain'
+import { characterLabel, directoryCharacters, matchesCharacterFilters } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { CharacterCard, CharacterForm } from '../components/CharacterCard'
 import { EmptyState } from '../components/ui'
@@ -105,16 +105,20 @@ function statusLabel(status: CharacterStatus): string {
 function CharacterDirectory({ characters, onOpen }: { characters: Character[]; onOpen: (id: string) => void }) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLocaleLowerCase('zh-Hant')
-  const listed = sortedCharacters(characters).filter((character) => {
+  const listed = directoryCharacters(characters).filter((character) => {
     if (!needle) return true
     const haystack = `${character.name} ${character.version} ${statusLabel(character.status)}`.toLocaleLowerCase('zh-Hant')
     return haystack.includes(needle)
   })
+  const groups = CHARACTER_STATUSES.map((status) => ({
+    ...status,
+    rows: listed.filter((character) => character.status === status.id),
+  })).filter((group) => group.rows.length > 0)
 
   return (
     <section className="directory" aria-label="角色名單">
       <h2 className="directory-title">角色名單</h2>
-      <p className="muted directory-lede">全部 {characters.length} 個角色，跨過每個狀態。點名稱打開卡片。</p>
+      <p className="muted directory-lede">全部 {characters.length} 個角色，依狀態排列。點名稱打開卡片。</p>
       <label className="field">
         <span>搜尋名稱或版本</span>
         <input
@@ -129,16 +133,21 @@ function CharacterDirectory({ characters, onOpen }: { characters: Character[]; o
         <p className="muted">沒有符合的角色。</p>
       ) : (
         <div className="directory-scroll">
-          <ul className="directory-list">
-            {listed.map((character) => (
-              <li key={character.id}>
-                <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
-                  <span className="directory-name">{characterLabel(character)}</span>
-                  <span className="tag">{statusLabel(character.status)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {groups.map((group) => (
+            <section key={group.id} className="directory-group" aria-label={group.label}>
+              <h3>{group.label}</h3>
+              <ul className="directory-list">
+                {group.rows.map((character) => (
+                  <li key={character.id}>
+                    <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
+                      <span className="directory-name">{characterLabel(character)}</span>
+                      <span className="tag">{group.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
       )}
     </section>
