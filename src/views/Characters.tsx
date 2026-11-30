@@ -29,7 +29,7 @@ export function Characters() {
 
   return (
     <>
-      <PageIntro title="角色管理中心" lede="由靈感到完結。名單可以一次搜尋全部角色；點名稱打開完整卡片。每張卡片仍然收着版本、場地、購物、手作整毛，以及 IG 素材。" />
+      <PageIntro title="角色管理中心" lede="由靈感到完結。名單可以一次搜尋全部角色；點名稱打開完整卡片。每張卡片收着版本、場地、購物、手作整毛、出片清單，以及 IG 素材。" />
       <div className="segment" role="tablist" aria-label="角色狀態">
         {CHARACTER_STATUSES.map((item) => {
           const count = data.characters.filter((character) => character.status === item.id).length

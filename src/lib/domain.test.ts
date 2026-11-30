@@ -7,6 +7,7 @@ import {
   emptyData,
   goalForYear,
   matchesCharacterFilters,
+  prepChecklist,
   prepPercent,
   publishedInYear,
   sortedCharacters,
@@ -186,6 +187,24 @@ describe('prep, filters, and the yearly IG goal', () => {
       ['archived', '胡桃'],
     ])
     expect(sortedCharacters([wishlist, preparingLate]).map((item) => item.name)).toEqual(['甘雨', '鍾離'])
+  })
+
+  it('keeps the yearly IG count and prep percent independent of 出片 checks', () => {
+    const posts: IgPost[] = [
+      post({ status: 'published', publishedOn: '2026-08-01' }),
+      post({ status: 'draft', publishedOn: '2026-08-02' }),
+    ]
+    const rows = [
+      item({ done: false, listType: 'shopping', label: '外套' }),
+      item({ done: true, listType: 'publish', category: 'look', label: '同行任務' }),
+      item({ done: false, listType: 'publish', category: 'look', label: 'y2k' }),
+    ]
+    expect(prepPercent(prepChecklist(rows))).toBe(0)
+    expect(publishedInYear(posts, 2026)).toBe(1)
+    rows[1]!.done = false
+    rows[2]!.done = true
+    expect(prepPercent(prepChecklist(rows))).toBe(0)
+    expect(publishedInYear(posts, 2026)).toBe(1)
   })
 
   it('unlinks IG posts when a character is deleted and removes that character lists', () => {

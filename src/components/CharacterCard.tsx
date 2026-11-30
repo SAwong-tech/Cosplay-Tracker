@@ -3,7 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
 import { HANDMADE_CATEGORIES, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
 import { hkMonth } from '../lib/dates'
-import { prepPercent } from '../lib/domain'
+import { prepChecklist, prepPercent } from '../lib/domain'
 import { AssetList } from './AssetList'
 import { messageOf, ProgressBar, useConfirm } from './ui'
 
@@ -23,8 +23,10 @@ export function CharacterCard({ character }: { character: Character }) {
     .sort((left, right) => left.sortOrder - right.sortOrder)
   const shopping = items.filter((item) => item.listType === 'shopping')
   const handmade = items.filter((item) => item.listType === 'handmade')
-  const percent = prepPercent(items)
-  const doneCount = items.filter((item) => item.done).length
+  const publish = items.filter((item) => item.listType === 'publish')
+  const prep = prepChecklist(items)
+  const percent = prepPercent(prep)
+  const doneCount = prep.filter((item) => item.done).length
 
   return (
     <article className="card">
@@ -59,6 +61,14 @@ export function CharacterCard({ character }: { character: Character }) {
         onSave={saveChecklistItem}
         onDelete={(id) => ask('刪除清單項目？', '此項目會從角色卡片和整毛月曆移除。', () => deleteChecklistItem(id))}
       />
+      <ChecklistBlock
+        title={`出片清單 ${countLabel(publish)}`}
+        items={publish}
+        kind="publish"
+        character={character}
+        onSave={saveChecklistItem}
+        onDelete={(id) => ask('刪除清單項目？', '此項目會從角色卡片移除，唔會改年度出片目標。', () => deleteChecklistItem(id))}
+      />
       <details className="list-block" open>
         <summary>IG 素材</summary>
         <AssetList characterId={character.id} igPostId={null} match="character" />
@@ -71,7 +81,7 @@ export function CharacterCard({ character }: { character: Character }) {
           onClick={() =>
             ask(
               '刪除角色？',
-              '會一併刪除購物與手作／整毛清單。已連結的 IG 內容和出角會保留，但不再綁定此角色。',
+              '會一併刪除購物、手作／整毛同出片清單。已連結的 IG 內容和出角會保留，但不再綁定此角色。',
               () => deleteCharacter(character.id),
             )
           }
@@ -99,7 +109,7 @@ function ChecklistBlock({
 }: {
   title: string
   items: ReturnType<typeof useStudio>['data']['checklistItems']
-  kind: 'shopping' | 'handmade'
+  kind: 'shopping' | 'handmade' | 'publish'
   character: Character
   onSave: ReturnType<typeof useStudio>['saveChecklistItem']
   onDelete: (id: string) => void
@@ -117,7 +127,7 @@ function ChecklistBlock({
       await onSave({
         characterId: character.id,
         listType: kind,
-        category,
+        category: kind === 'publish' ? 'look' : category,
         label,
         done: false,
         scheduleMonth: kind === 'handmade' && category === 'wig' ? month : '',
@@ -181,8 +191,9 @@ function ChecklistBlock({
               }}
             />
             <div className="inline-actions">
-              <span className="tag">{kind === 'shopping' ? shoppingLabel(item.category) : handmadeLabel(item.category)}</span>
-              {item.category === 'wig' ? <span className="tag">{item.scheduleMonth || '未排月'} · {priorityLabel(item.priority)}</span> : null}
+              {kind === 'shopping' ? <span className="tag">{shoppingLabel(item.category)}</span> : null}
+              {kind === 'handmade' ? <span className="tag">{handmadeLabel(item.category)}</span> : null}
+              {item.category === 'wig' && kind === 'handmade' ? <span className="tag">{item.scheduleMonth || '未排月'} · {priorityLabel(item.priority)}</span> : null}
               <button className="btn quiet" type="button" onClick={() => onDelete(item.id)}>
                 刪除
               </button>
@@ -198,7 +209,8 @@ function ChecklistBlock({
                 </option>
               ))}
             </select>
-          ) : (
+          ) : null}
+          {kind === 'handmade' ? (
             <select value={category} aria-label="手作或整毛" onChange={(event) => setCategory(event.target.value as HandmadeCategory)}>
               {HANDMADE_CATEGORIES.map((option) => (
                 <option key={option.id} value={option.id}>
@@ -206,8 +218,13 @@ function ChecklistBlock({
                 </option>
               ))}
             </select>
-          )}
-          <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder={kind === 'shopping' ? '例如：雲肩' : '例如：修剪劉海'} aria-label="新項目" />
+          ) : null}
+          <input
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            placeholder={kind === 'shopping' ? '例如：雲肩' : kind === 'publish' ? '例如：同行任務' : '例如：修剪劉海'}
+            aria-label="新項目"
+          />
           {kind === 'handmade' && category === 'wig' ? (
             <>
               <input type="month" value={month} aria-label="整毛月份" onChange={(event) => setMonth(event.target.value)} />

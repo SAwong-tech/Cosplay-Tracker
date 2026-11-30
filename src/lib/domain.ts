@@ -44,6 +44,10 @@ export function countRecords(data: AppData): number {
   )
 }
 
+export function prepChecklist<T extends Pick<ChecklistItem, 'listType'>>(items: T[]): T[] {
+  return items.filter((item) => item.listType === 'shopping' || item.listType === 'handmade')
+}
+
 export function prepPercent(items: Pick<ChecklistItem, 'done'>[]): number | null {
   if (items.length === 0) return null
   const done = items.filter((item) => item.done).length

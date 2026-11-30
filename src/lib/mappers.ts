@@ -92,7 +92,7 @@ export function checklistFromDb(row: DbRow): ChecklistItem {
   return {
     id: text(row, 'id'),
     characterId: text(row, 'character_id') || null,
-    listType: row.list_type === 'handmade' ? 'handmade' : 'shopping',
+    listType: row.list_type === 'handmade' ? 'handmade' : row.list_type === 'publish' ? 'publish' : 'shopping',
     category: text(row, 'category'),
     label: text(row, 'label'),
     done: row.done === true,

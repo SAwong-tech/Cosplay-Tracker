@@ -280,6 +280,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const label = draft.label.trim()
     if (!label) throw new Error('請填寫項目名稱。')
     if (draft.listType === 'shopping' && !draft.characterId) throw new Error('購物項目需要連着一個角色。')
+    if (draft.listType === 'publish' && !draft.characterId) throw new Error('出片項目需要連着一個角色。')
     if (draft.listType === 'shopping' && !['costume', 'wig', 'shoes', 'socks', 'props'].includes(draft.category)) {
       throw new Error('購物分類需要是服裝、假髮、鞋、襪或道具。')
     }
@@ -295,11 +296,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       id: existing?.id ?? createId(),
       characterId: draft.characterId,
       listType: draft.listType,
-      category: draft.category,
+      category: draft.listType === 'publish' ? 'look' : draft.category,
       label,
       done: draft.done,
       scheduleMonth: draft.listType === 'handmade' ? draft.scheduleMonth : '',
-      priority: draft.priority <= 1 ? 1 : draft.priority >= 3 ? 3 : 2,
+      priority: draft.listType === 'publish' ? 2 : draft.priority <= 1 ? 1 : draft.priority >= 3 ? 3 : 2,
       sortOrder,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,

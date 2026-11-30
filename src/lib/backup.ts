@@ -98,9 +98,10 @@ export function reconcile(data: AppData): AppData {
   const postIds = new Set(data.igPosts.map((item) => item.id))
   return {
     characters: data.characters,
-    checklistItems: data.checklistItems.filter(
-      (item) => item.characterId === null || characterIds.has(item.characterId),
-    ),
+    checklistItems: data.checklistItems.filter((item) => {
+      if (item.listType === 'publish' && !item.characterId) return false
+      return item.characterId === null || characterIds.has(item.characterId)
+    }),
     igPosts: data.igPosts.map((item) =>
       item.characterId && !characterIds.has(item.characterId) ? { ...item, characterId: null } : item,
     ),
@@ -287,14 +288,17 @@ function readChecklist(input: unknown, ids: Map<string, string>, stamp: string):
   if (!record) return null
   const label = text(record.label)
   if (!label) return null
-  const listType = record.listType === 'handmade' ? 'handmade' : record.listType === 'shopping' ? 'shopping' : null
+  const listType =
+    record.listType === 'handmade' ? 'handmade' : record.listType === 'publish' ? 'publish' : record.listType === 'shopping' ? 'shopping' : null
   if (!listType) return null
-  const category = text(record.category)
+  const category = listType === 'publish' ? 'look' : text(record.category)
   if (listType === 'shopping' && !SHOPPING.has(category as ShoppingCategory)) return null
   if (listType === 'handmade' && !HANDMADE.has(category as HandmadeCategory)) return null
+  const characterId = mapNullable(record.characterId, ids)
+  if (listType === 'publish' && !characterId) return null
   return {
     id: mapId(record.id, ids),
-    characterId: mapNullable(record.characterId, ids),
+    characterId,
     listType,
     category,
     label,
