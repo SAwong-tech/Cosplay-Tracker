@@ -340,6 +340,14 @@ textarea { min-height: 96px; resize: vertical; }
   overflow: auto;
   overscroll-behavior: contain;
   margin-bottom: 6px;
+  display: grid;
+  gap: 12px;
+}
+.directory-group h3 {
+  margin: 0 0 6px;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
 }
 .directory-list {
   list-style: none;

@@ -7,7 +7,7 @@ Wong Sarina（香港）嘅個人角色工作室。用「微睡みの天使」低
 ## 功能
 
 1. **總覽儀表板**：年度 IG 目標（預設 80 篇，年份同目標可改）、Colour Con 到期卡（30 日內用 `#d2c296`，已過期用淡紅）、本月整毛優先、即將出角。
-2. **角色管理中心**：靈感池、籌備中、已出待出片、已完結。另有可搜尋嘅角色名單，一次列出全部角色嘅名稱、版本同狀態；撳名稱就打開該角色完整卡片。篩選 Female / Male、尚欠購物、尚欠手作/整毛、雙人合作 with frd。每張卡有角色名、作品、版本（私服 / 古風 / 性轉或自訂）、預計月份、場地、購物清單（服裝 / 假髮 / 鞋 / 襪 / 道具）、手作／整毛清單、自動籌備完成度，以及連結嘅 IG 素材。
+2. **角色管理中心**：靈感池、籌備中、已出待出片、已完結。另有可搜尋嘅角色名單，按呢四個狀態分組，組內再按名稱同版本排列；撳名稱就打開該角色完整卡片。篩選 Female / Male、尚欠購物、尚欠手作/整毛、雙人合作 with frd。每張卡有角色名、作品、版本（私服 / 古風 / 性轉或自訂）、預計月份、場地、購物清單（服裝 / 假髮 / 鞋 / 襪 / 道具）、手作／整毛清單、自動籌備完成度，以及連結嘅 IG 素材。
 3. **IG 內容排程**：每則內容可以連結一個角色，亦可以揀「不連結角色」（例如合作相）。狀態係未拍攝、修圖剪輯中、📲 IG Draft、✅ 已發佈。類型標籤係 Pics、Reel、Dance、妝轉、仿拍、Vlog、CP、Day/Night。每張卡有 Caption 文案靈感。未連結角色而狀態為已發佈的帖，仍然計入年度出片目標。
 4. **美瞳與假髮管家**：美瞳顏色、佩戴週期、開封日，到期日自動係開封日加週期日數。整毛清單按月排列。
 5. **設定**：`SUPABASE_URL`、`SUPABASE_ANON_KEY`、匯出 JSON 備份、匯入 JSON 資料。刪除都要確認。
@@ -264,4 +264,4 @@ PWA 用 `vite-plugin-pwa`。Service worker 嘅 navigation fallback 係 `/Cosplay
 
 ## English
 
-Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, and Instagram planning. Instagram posts can stay unlinked from a character and still count toward the yearly goal once published. The character page includes a searchable name directory that opens the full card. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
+Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, and Instagram planning. Instagram posts can stay unlinked from a character and still count toward the yearly goal once published. The character page includes a searchable name directory, grouped by status, that opens the full card. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
