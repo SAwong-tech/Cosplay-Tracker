@@ -14,6 +14,8 @@ import {
   goalFromDb,
   goalToDb,
   lensFromDb,
+  lensPhotoFromDb,
+  lensPhotoToDb,
   lensToDb,
   postFromDb,
   postToDb,
@@ -21,6 +23,8 @@ import {
   type DbRow,
   type TableKey,
 } from './mappers'
+import { isMissingRelation } from './errors'
+import { LENS_BUCKET } from './constants'
 
 export interface RemoteChange {
   eventType: string
@@ -28,15 +32,16 @@ export interface RemoteChange {
   old: DbRow
 }
 
-const ORDER: TableKey[] = ['characters', 'goals', 'lenses', 'appearances', 'igPosts', 'checklistItems', 'igAssets']
+const ORDER: TableKey[] = ['characters', 'goals', 'lenses', 'lensPhotos', 'appearances', 'igPosts', 'checklistItems', 'igAssets']
 
 export async function fetchAll(client: SupabaseClient): Promise<AppData> {
-  const [characters, checklistItems, igPosts, igAssets, lenses, appearances, goals] = await Promise.all([
+  const [characters, checklistItems, igPosts, igAssets, lenses, lensPhotos, appearances, goals] = await Promise.all([
     selectTable(client, 'characters'),
     selectTable(client, 'checklist_items'),
     selectTable(client, 'ig_posts'),
     selectTable(client, 'ig_assets'),
     selectTable(client, 'lenses'),
+    selectTable(client, 'lens_photos', true),
     selectTable(client, 'appearances'),
     selectTable(client, 'goals'),
   ])
@@ -46,16 +51,18 @@ export async function fetchAll(client: SupabaseClient): Promise<AppData> {
     igPosts: igPosts.map(postFromDb).filter((row) => row.id && row.title),
     igAssets: igAssets.map(assetFromDb).filter((row) => row.id && (row.url || row.storagePath)),
     lenses: lenses.map(lensFromDb).filter((row) => row.id && row.colour),
+    lensPhotos: lensPhotos.map(lensPhotoFromDb).filter((row) => row.id && row.lensId && (row.url || row.storagePath)),
     appearances: appearances.map(appearanceFromDb).filter((row) => row.id && row.title),
     goals: goals.map(goalFromDb).filter((row) => row.id && row.year),
   }
 }
 
 export async function clearRemote(client: SupabaseClient, userId: string): Promise<void> {
-  const tables = ['ig_assets', 'ig_posts', 'checklist_items', 'appearances', 'lenses', 'goals', 'characters']
+  await removeUserFolder(client, LENS_BUCKET, userId)
+  const tables = ['lens_photos', 'ig_assets', 'ig_posts', 'checklist_items', 'appearances', 'lenses', 'goals', 'characters']
   for (const table of tables) {
     const { error } = await client.from(table).delete().eq('user_id', userId)
-    if (error) throw error
+    if (error && !(table === 'lens_photos' && isMissingRelation(error))) throw error
   }
 }
 
@@ -100,6 +107,8 @@ export function rowToDb(key: TableKey, row: { id: string }, userId: string): DbR
       return assetToDb(row as AppData['igAssets'][number], userId)
     case 'lenses':
       return lensToDb(row as AppData['lenses'][number], userId)
+    case 'lensPhotos':
+      return lensPhotoToDb(row as AppData['lensPhotos'][number], userId)
     case 'appearances':
       return appearanceToDb(row as AppData['appearances'][number], userId)
     case 'goals':
@@ -121,6 +130,8 @@ export function rowFromDb(key: DataKey, row: DbRow): { id: string } {
       return assetFromDb(row)
     case 'lenses':
       return lensFromDb(row)
+    case 'lensPhotos':
+      return lensPhotoFromDb(row)
     case 'appearances':
       return appearanceFromDb(row)
     case 'goals':
@@ -150,7 +161,7 @@ export function subscribeChanges(
   onNotice: (notice: string | null) => void,
 ): () => void {
   const channel = client.channel(`ccs-${userId}`)
-  for (const table of Object.values(DB_TABLE)) {
+  for (const table of [...Object.values(DB_TABLE), 'reminder_settings']) {
     channel.on(
       'postgres_changes',
       { event: '*', schema: 'public', table, filter: `user_id=eq.${userId}` },
@@ -178,10 +189,21 @@ export function blankData(): AppData {
   return emptyData()
 }
 
-async function selectTable(client: SupabaseClient, table: string): Promise<DbRow[]> {
+async function selectTable(client: SupabaseClient, table: string, optional = false): Promise<DbRow[]> {
   const { data, error } = await client.from(table).select('*').limit(2000)
-  if (error) throw error
+  if (error) {
+    if (optional && isMissingRelation(error)) return []
+    throw error
+  }
   return (data ?? []) as DbRow[]
+}
+
+async function removeUserFolder(client: SupabaseClient, bucket: string, userId: string): Promise<void> {
+  const { data, error } = await client.storage.from(bucket).list(userId, { limit: 1000 })
+  if (error || !data || data.length === 0) return
+  const paths = data.filter((item) => item.name).map((item) => `${userId}/${item.name}`)
+  if (paths.length === 0) return
+  await client.storage.from(bucket).remove(paths)
 }
 
 function rowsToDb(key: TableKey, data: AppData, userId: string): DbRow[] {
@@ -196,6 +218,8 @@ function rowsToDb(key: TableKey, data: AppData, userId: string): DbRow[] {
       return data.igAssets.map((row) => assetToDb(row, userId))
     case 'lenses':
       return data.lenses.map((row) => lensToDb(row, userId))
+    case 'lensPhotos':
+      return data.lensPhotos.map((row) => lensPhotoToDb(row, userId))
     case 'appearances':
       return data.appearances.map((row) => appearanceToDb(row, userId))
     case 'goals':

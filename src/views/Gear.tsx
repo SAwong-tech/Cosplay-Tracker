@@ -1,25 +1,44 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
-import type { Lens } from '../types'
-import { LENS_CYCLES, cycleLabel, priorityLabel } from '../lib/constants'
+import type { Lens, LensCondition, TabId } from '../types'
+import { LENS_CONDITIONS, LENS_CYCLES, conditionLabel, cycleLabel, priorityLabel } from '../lib/constants'
 import { countdownLabel, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, hkMonth, knownCycle, lensExpiry, shiftMonth } from '../lib/dates'
 import { characterLabel, characterName, compareLenses, isWigTask, sortedCharacters, sortWigTasks } from '../lib/domain'
+import { lensCheckAnchor, lensCheckDue, nextLensCheck, type StudioReminder } from '../lib/reminders'
 import { PageIntro } from '../components/Layout'
+import { LensPhotoStrip } from '../components/LensMedia'
+import { ReminderBoard } from '../components/Reminders'
 import { EmptyState, Field, Modal, cx, messageOf, useConfirm } from '../components/ui'
 
-export function Gear() {
+export function Gear({
+  focus,
+  onOpen,
+}: {
+  focus: { lensId: string; focus: '' | 'wig' | 'appearance' } | null
+  onOpen: (tab: TabId, reminder?: StudioReminder) => void
+}) {
   const { data, saveLens, deleteLens, saveChecklistItem, deleteChecklistItem } = useStudio()
   const today = hkDate()
   const [editing, setEditing] = useState<Lens | 'new' | null>(null)
   const [month, setMonth] = useState(hkMonth())
   const { ask, dialog } = useConfirm()
   const lenses = data.lenses.slice().sort((left, right) => compareLenses(left, right, today))
+  useEffect(() => {
+    if (!focus) return
+    const id = focus.lensId ? `lens-${focus.lensId}` : focus.focus === 'wig' ? 'wig-board' : ''
+    if (!id) return
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [focus])
   const scheduled = sortWigTasks(data.checklistItems.filter((item) => isWigTask(item) && item.scheduleMonth === month))
   const unscheduled = sortWigTasks(data.checklistItems.filter((item) => isWigTask(item) && !item.scheduleMonth))
 
   return (
     <>
-      <PageIntro title="美瞳與假髮管家" lede="美瞳由開封日自動計算到期日。整毛清單按月排好，也會回到角色卡片。" />
+      <PageIntro
+        title="美瞳與假髮管家"
+        lede="美瞳由開封日自動計算到期日。每兩星期檢查一次護理液和乾濕，也可以貼上訂購相片。整毛清單按月排好，也會回到角色卡片。"
+      />
+      <ReminderBoard place="gear" onOpen={onOpen} />
       <div className="section-head">
         <h2>美瞳</h2>
         <button className="btn primary" type="button" onClick={() => setEditing('new')}>
@@ -34,17 +53,54 @@ export function Gear() {
             const expiry = lensExpiry(lens)
             const state = expiryState(expiry, today)
             return (
-              <article key={lens.id} className={cx('card', 'lens-card', `is-${state}`)}>
+              <article
+                key={lens.id}
+                id={`lens-${lens.id}`}
+                className={cx('card', 'lens-card', `is-${state}`, focus?.lensId === lens.id && 'is-focused', lensCheckDue(lens, today) && 'is-due')}
+              >
                 <div className="split">
                   <h3>{lens.colour}</h3>
-                  {state === 'soon' ? <span className="tag gold">30 日內到期</span> : null}
-                  {state === 'expired' ? <span className="tag red">已過期</span> : null}
+                  <span className="tag-row">
+                    {state === 'soon' ? <span className="tag gold">30 日內到期</span> : null}
+                    {state === 'expired' ? <span className="tag red">已過期</span> : null}
+                    <span className={cx('tag', lens.condition === 'dried' && 'red', lens.condition === 'low_solution' && 'gold')}>
+                      {conditionLabel(lens.condition)}
+                    </span>
+                  </span>
                 </div>
                 <p>{countdownLabel(expiry, today)}</p>
                 <p className="muted">{cycleLabel(lens.cycleDays)}</p>
                 <p className="muted">開封 {lens.openedOn ? formatDisplayDate(lens.openedOn) : '未開封'}</p>
                 <p className="muted">到期 {expiry ? formatDisplayDate(expiry) : '未計算'}</p>
+                <p className="muted">
+                  上次檢查 {lens.lastCheckedOn ? formatDisplayDate(lens.lastCheckedOn) : lens.createdAt ? `未曾檢查（由 ${formatDisplayDate(lensCheckAnchor(lens, today))} 起計）` : '未曾檢查'}
+                </p>
+                <p className="muted">
+                  {lens.condition === 'dried' || lens.condition === 'retired'
+                    ? '已乾涸或已棄用的美瞳不會再提醒檢查。'
+                    : lensCheckDue(lens, today)
+                      ? '已超過兩星期，請檢查護理液和鏡片乾濕。'
+                      : `下次檢查 ${formatDisplayDate(nextLensCheck(lens, today))}`}
+                </p>
                 {lens.notes ? <p>{lens.notes}</p> : null}
+                <div className="pill-row" role="group" aria-label={`${lens.colour} 狀況`}>
+                  {LENS_CONDITIONS.map((item) => (
+                    <button
+                      key={item.id}
+                      className={cx('pill', lens.condition === item.id && 'on', item.id === 'dried' && 'bad', item.id === 'low_solution' && 'gold', item.id === 'retired' && 'quiet')}
+                      type="button"
+                      onClick={() => void saveLens(lensDraft(lens, { condition: item.id }), lens).catch(() => undefined)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="row-actions">
+                  <button className="btn gold" type="button" onClick={() => void saveLens(lensDraft(lens, { lastCheckedOn: today }), lens).catch(() => undefined)}>
+                    已檢查
+                  </button>
+                </div>
+                <LensPhotoStrip lensId={lens.id} />
                 <div className="row-actions">
                   <button className="btn quiet" type="button" onClick={() => setEditing(lens)}>編輯</button>
                   <button className="btn danger" type="button" onClick={() => ask('刪除美瞳？', '總覽的到期卡會一併消失。', () => deleteLens(lens.id))}>
@@ -57,7 +113,7 @@ export function Gear() {
         </div>
       )}
 
-      <div className="section-head">
+      <div className="section-head" id="wig-board">
         <h2>假髮整毛</h2>
       </div>
       <div className="month-switch" style={{ marginBottom: 12 }}>
@@ -210,7 +266,15 @@ export function Gear() {
           initial={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
           onSubmit={async (draft) => {
-            await saveLens(draft, editing === 'new' ? undefined : editing)
+            const current = editing === 'new' ? null : editing
+            await saveLens(
+              {
+                ...draft,
+                condition: current?.condition ?? 'ok',
+                lastCheckedOn: current?.lastCheckedOn ?? '',
+              },
+              current ?? undefined,
+            )
             setEditing(null)
           }}
         />
@@ -218,6 +282,17 @@ export function Gear() {
       {dialog}
     </>
   )
+}
+
+function lensDraft(lens: Lens, patch: Partial<{ condition: LensCondition; lastCheckedOn: string }>) {
+  return {
+    colour: lens.colour,
+    cycleDays: lens.cycleDays,
+    openedOn: lens.openedOn,
+    notes: lens.notes,
+    condition: patch.condition ?? lens.condition,
+    lastCheckedOn: patch.lastCheckedOn ?? lens.lastCheckedOn,
+  }
 }
 
 function WigForm({ month }: { month: string }) {

@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
 import type { Appearance, TabId } from '../types'
-import { cycleLabel } from '../lib/constants'
+import { conditionLabel, cycleLabel } from '../lib/constants'
 import { countdownLabel, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, hkMonth, hkYear, lensExpiry } from '../lib/dates'
 import {
   characterLabel,
@@ -15,10 +15,19 @@ import {
   sortWigTasks,
   upcomingAppearances,
 } from '../lib/domain'
+import { lensCheckDue, type StudioReminder } from '../lib/reminders'
 import { PageIntro } from '../components/Layout'
+import { LensCover } from '../components/LensMedia'
+import { ReminderBoard } from '../components/Reminders'
 import { EmptyState, Field, Modal, ProgressBar, cx, messageOf, useConfirm } from '../components/ui'
 
-export function Dashboard({ onOpen }: { onOpen: (tab: TabId) => void }) {
+export function Dashboard({
+  onOpen,
+  focus,
+}: {
+  onOpen: (tab: TabId, reminder?: StudioReminder) => void
+  focus: { lensId: string; focus: '' | 'wig' | 'appearance' } | null
+}) {
   const { data, saveGoal, saveChecklistItem, saveAppearance, deleteAppearance } = useStudio()
   const today = hkDate()
   const saved = goalForYear(data.goals, hkYear())
@@ -34,6 +43,10 @@ export function Dashboard({ onOpen }: { onOpen: (tab: TabId) => void }) {
   const past = pastAppearances(data.appearances, today)
   const { ask, dialog } = useConfirm()
   const [editing, setEditing] = useState<Appearance | null | 'new'>(null)
+  useEffect(() => {
+    if (focus?.focus !== 'appearance') return
+    document.getElementById('appearance-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [focus])
 
   async function persistGoal(event: FormEvent) {
     event.preventDefault()
@@ -48,6 +61,7 @@ export function Dashboard({ onOpen }: { onOpen: (tab: TabId) => void }) {
   return (
     <>
       <PageIntro title="總覽儀表板" lede="今年的出片進度、Colour Con 到期、本月整毛，以及即將到來的出角。" />
+      <ReminderBoard place="dashboard" onOpen={onOpen} />
       <div className="card-grid">
         <section className="card hero span-2">
           <p className="eyebrow">IG</p>
@@ -97,11 +111,20 @@ export function Dashboard({ onOpen }: { onOpen: (tab: TabId) => void }) {
                 const state = expiryState(expiry, today)
                 return (
                   <article key={lens.id} className={cx('card', 'lens-card', `is-${state}`)}>
+                    <LensCover lensId={lens.id} />
                     <div className="split">
                       <h3>{lens.colour}</h3>
-                      {state === 'soon' ? <span className="tag gold">30 日內到期</span> : null}
-                      {state === 'expired' ? <span className="tag red">已過期</span> : null}
-                      {state === 'unopened' ? <span className="tag">未開封</span> : null}
+                      <span className="tag-row">
+                        {state === 'soon' ? <span className="tag gold">30 日內到期</span> : null}
+                        {state === 'expired' ? <span className="tag red">已過期</span> : null}
+                        {state === 'unopened' ? <span className="tag">未開封</span> : null}
+                        {lens.condition !== 'ok' ? (
+                          <span className={cx('tag', lens.condition === 'dried' && 'red', lens.condition === 'low_solution' && 'gold')}>
+                            {conditionLabel(lens.condition)}
+                          </span>
+                        ) : null}
+                        {lensCheckDue(lens, today) ? <span className="tag gold">請檢查</span> : null}
+                      </span>
                     </div>
                     <p>{countdownLabel(expiry, today)}</p>
                     <p className="muted">{cycleLabel(lens.cycleDays)}</p>
@@ -148,7 +171,7 @@ export function Dashboard({ onOpen }: { onOpen: (tab: TabId) => void }) {
           </div>
         </section>
 
-        <section className="card">
+        <section className="card" id="appearance-board">
           <div className="split">
             <h2>即將出角</h2>
             <button className="btn quiet" type="button" onClick={() => setEditing('new')}>

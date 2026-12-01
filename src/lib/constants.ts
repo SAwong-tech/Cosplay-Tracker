@@ -1,8 +1,11 @@
-import type { CharacterStatus, ContentType, IgStatus, ShoppingCategory } from '../types'
+import type { CharacterStatus, ContentType, IgStatus, LensCondition, ShoppingCategory } from '../types'
 
 export const STORAGE_BUCKET = 'ig-assets'
+export const LENS_BUCKET = 'lens-photos'
 export const DATA_KEY = 'ccs-data-v1'
 export const SETTINGS_KEY = 'ccs-settings-v1'
+export const REMINDER_PREFS_KEY = 'ccs-reminder-prefs-v1'
+export const VAPID_PUBLIC_KEY = 'ccs-vapid-public-v1'
 export const DEFAULT_IG_TARGET = 80
 
 export const TABS = [
@@ -72,6 +75,20 @@ export const LENS_CYCLES = [
   { days: 365, label: '年拋' },
 ]
 
+export const LENS_CONDITIONS: { id: LensCondition; label: string }[] = [
+  { id: 'ok', label: '正常' },
+  { id: 'low_solution', label: '護理液不足' },
+  { id: 'dried', label: '已乾涸' },
+  { id: 'retired', label: '已棄用' },
+]
+
+export const DEFAULT_REMINDER_PREFS = {
+  lensExpiry: true,
+  appearance: true,
+  wig: true,
+  lensCheck: true,
+} as const
+
 export const CONTENT_TYPE_IDS = CONTENT_TYPES.map((item) => item.id)
 
 export function shoppingLabel(category: string): string {
@@ -89,6 +106,10 @@ export function priorityLabel(priority: number): string {
 export function cycleLabel(days: number): string {
   const found = LENS_CYCLES.find((item) => item.days === days)
   return found ? `${found.label} · ${days} 日` : `${days} 日`
+}
+
+export function conditionLabel(condition: string): string {
+  return LENS_CONDITIONS.find((item) => item.id === condition)?.label ?? '正常'
 }
 
 export function contentLabel(id: string): string {

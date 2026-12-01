@@ -249,6 +249,56 @@ describe('JSON backup and character-list import', () => {
     expect(merged.lenses[0]?.colour).toBe('新')
     expect(() => parseBackup('{')).toThrow(/JSON/)
   })
+
+  it('keeps older lens backups and round-trips condition, checks, and photos', () => {
+    const lensId = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb'
+    const legacy = parseBackup(
+      JSON.stringify({
+        characters: [],
+        lenses: [
+          {
+            id: lensId,
+            colour: '灰',
+            cycleDays: 180,
+            openedOn: '2026-06-01',
+            notes: '',
+            createdAt: '2026-06-01T00:00:00.000Z',
+            updatedAt: '2026-06-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    )
+    expect(legacy.lenses[0]).toMatchObject({ colour: '灰', condition: 'ok', lastCheckedOn: '' })
+    expect(legacy.lensPhotos).toEqual([])
+
+    const photoId = 'cccccccc-cccc-7ccc-8ccc-cccccccccccc'
+    legacy.lenses[0] = {
+      ...legacy.lenses[0]!,
+      condition: 'low_solution',
+      lastCheckedOn: '2026-11-17',
+    }
+    legacy.lensPhotos.push({
+      id: photoId,
+      lensId,
+      label: '訂單',
+      url: 'https://example.com/grey.jpg',
+      storagePath: '',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    })
+    legacy.lensPhotos.push({
+      id: 'dddddddd-dddd-7ddd-8ddd-dddddddddddd',
+      lensId: 'eeeeeeee-eeee-7eee-8eee-eeeeeeeeeeee',
+      label: '孤兒',
+      url: 'https://example.com/orphan.jpg',
+      storagePath: '',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    })
+    const again = parseBackup(serializeBackup(legacy, { lensExpiry: true, appearance: false, wig: true, lensCheck: true }))
+    expect(again.lenses[0]).toMatchObject({ condition: 'low_solution', lastCheckedOn: '2026-11-17' })
+    expect(again.lensPhotos.map((photo) => photo.label)).toEqual(['訂單'])
+  })
 })
 
 function lens(updatedAt: string, colour: string): AppData['lenses'][number] {
@@ -258,6 +308,8 @@ function lens(updatedAt: string, colour: string): AppData['lenses'][number] {
     cycleDays: 30,
     openedOn: '2026-11-01',
     notes: '',
+    condition: 'ok',
+    lastCheckedOn: '',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt,
   }
