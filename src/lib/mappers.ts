@@ -7,7 +7,11 @@ import type {
   IgAsset,
   IgPost,
   Lens,
+  LensCondition,
+  LensPhoto,
+  ReminderPrefs,
 } from '../types'
+import { DEFAULT_REMINDER_PREFS } from './constants'
 import { CONTENT_TYPE_IDS } from './constants'
 
 export type DbRow = Record<string, unknown>
@@ -18,6 +22,7 @@ export const DB_TABLE = {
   igPosts: 'ig_posts',
   igAssets: 'ig_assets',
   lenses: 'lenses',
+  lensPhotos: 'lens_photos',
   appearances: 'appearances',
   goals: 'goals',
 } as const
@@ -30,6 +35,7 @@ const TABLE_BY_NAME: Record<string, TableKey> = {
   ig_posts: 'igPosts',
   ig_assets: 'igAssets',
   lenses: 'lenses',
+  lens_photos: 'lensPhotos',
   appearances: 'appearances',
   goals: 'goals',
 }
@@ -184,6 +190,12 @@ export function assetToDb(row: IgAsset, userId: string): DbRow {
   }
 }
 
+const LENS_CONDITIONS = new Set<LensCondition>(['ok', 'low_solution', 'dried', 'retired'])
+
+export function lensCondition(value: unknown): LensCondition {
+  return LENS_CONDITIONS.has(value as LensCondition) ? (value as LensCondition) : 'ok'
+}
+
 export function lensFromDb(row: DbRow): Lens {
   return {
     id: text(row, 'id'),
@@ -191,6 +203,8 @@ export function lensFromDb(row: DbRow): Lens {
     cycleDays: typeof row.cycle_days === 'number' ? row.cycle_days : 30,
     openedOn: dateOnly(row, 'opened_on'),
     notes: text(row, 'notes'),
+    condition: lensCondition(row.condition),
+    lastCheckedOn: dateOnly(row, 'last_checked_on'),
     createdAt: text(row, 'created_at'),
     updatedAt: text(row, 'updated_at'),
   }
@@ -204,8 +218,55 @@ export function lensToDb(row: Lens, userId: string): DbRow {
     cycle_days: row.cycleDays,
     opened_on: nullable(row.openedOn),
     notes: row.notes,
+    condition: lensCondition(row.condition),
+    last_checked_on: nullable(row.lastCheckedOn),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
+  }
+}
+
+export function lensPhotoFromDb(row: DbRow): LensPhoto {
+  return {
+    id: text(row, 'id'),
+    lensId: text(row, 'lens_id'),
+    label: text(row, 'label'),
+    url: text(row, 'url'),
+    storagePath: text(row, 'storage_path'),
+    createdAt: text(row, 'created_at'),
+    updatedAt: text(row, 'updated_at'),
+  }
+}
+
+export function lensPhotoToDb(row: LensPhoto, userId: string): DbRow {
+  return {
+    id: row.id,
+    user_id: userId,
+    lens_id: row.lensId,
+    label: row.label,
+    url: row.url,
+    storage_path: nullable(row.storagePath),
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+export function reminderPrefsFromDb(row: DbRow | null | undefined): ReminderPrefs {
+  if (!row) return { ...DEFAULT_REMINDER_PREFS }
+  return {
+    lensExpiry: row.lens_expiry !== false,
+    appearance: row.appearance !== false,
+    wig: row.wig !== false,
+    lensCheck: row.lens_check !== false,
+  }
+}
+
+export function reminderPrefsToDb(prefs: ReminderPrefs, userId: string): DbRow {
+  return {
+    user_id: userId,
+    lens_expiry: prefs.lensExpiry,
+    appearance: prefs.appearance,
+    wig: prefs.wig,
+    lens_check: prefs.lensCheck,
   }
 }
 

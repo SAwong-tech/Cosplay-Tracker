@@ -14,7 +14,7 @@ export default defineConfig({
       manifest: {
         name: 'Cosplay Control Studio',
         short_name: 'Cosplay Studio',
-        description: '角色、美瞳、假髮與 IG 內容的個人工作室',
+        description: '角色、美瞳、假髮、提醒與 IG 內容的個人工作室',
         lang: 'zh-HK',
         dir: 'ltr',
         start_url: '/Cosplay-Tracker/',
@@ -31,6 +31,7 @@ export default defineConfig({
       workbox: {
         navigateFallback: '/Cosplay-Tracker/index.html',
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        importScripts: ['sw-push.js'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,

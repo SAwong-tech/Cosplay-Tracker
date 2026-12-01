@@ -1,6 +1,6 @@
-import type { AppData, ConnectionSettings } from '../types'
+import type { AppData, ConnectionSettings, ReminderPrefs } from '../types'
 import { parseBackup, serializeBackup } from './backup'
-import { DATA_KEY, SETTINGS_KEY } from './constants'
+import { DATA_KEY, DEFAULT_REMINDER_PREFS, REMINDER_PREFS_KEY, SETTINGS_KEY, VAPID_PUBLIC_KEY } from './constants'
 import { emptyData } from './domain'
 
 export function loadLocal(): AppData {
@@ -41,6 +41,40 @@ export function saveSettings(settings: ConnectionSettings): void {
     SETTINGS_KEY,
     JSON.stringify({ url: settings.url.trim(), anonKey: settings.anonKey.trim() }),
   )
+}
+
+export function loadReminderPrefs(): ReminderPrefs {
+  try {
+    const raw = localStorage.getItem(REMINDER_PREFS_KEY)
+    if (!raw) return { ...DEFAULT_REMINDER_PREFS }
+    const parsed = JSON.parse(raw) as Partial<ReminderPrefs>
+    return {
+      lensExpiry: parsed.lensExpiry !== false,
+      appearance: parsed.appearance !== false,
+      wig: parsed.wig !== false,
+      lensCheck: parsed.lensCheck !== false,
+    }
+  } catch {
+    return { ...DEFAULT_REMINDER_PREFS }
+  }
+}
+
+export function saveReminderPrefs(prefs: ReminderPrefs): void {
+  localStorage.setItem(REMINDER_PREFS_KEY, JSON.stringify(prefs))
+}
+
+export function loadVapidPublicKey(): string {
+  try {
+    return localStorage.getItem(VAPID_PUBLIC_KEY)?.trim() ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveVapidPublicKey(value: string): void {
+  const trimmed = value.trim()
+  if (!trimmed) localStorage.removeItem(VAPID_PUBLIC_KEY)
+  else localStorage.setItem(VAPID_PUBLIC_KEY, trimmed)
 }
 
 export function resolveInitialSettings(): ConnectionSettings {

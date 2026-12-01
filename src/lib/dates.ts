@@ -22,6 +22,12 @@ export function hkMonth(date = new Date()): string {
   return hkDate(date).slice(0, 7)
 }
 
+export function dayOfMonth(isoDate: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
+  if (!match) return 0
+  return Number(match[3])
+}
+
 export function addDays(isoDate: string, days: number): string {
   const start = Date.parse(`${isoDate}T00:00:00Z`)
   if (Number.isNaN(start)) return ''

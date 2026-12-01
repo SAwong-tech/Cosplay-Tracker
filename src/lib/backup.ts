@@ -12,6 +12,9 @@ import type {
   IgPost,
   IgStatus,
   Lens,
+  LensCondition,
+  LensPhoto,
+  ReminderPrefs,
   ShoppingCategory,
 } from '../types'
 import { CONTENT_TYPE_IDS, DEFAULT_IG_TARGET } from './constants'
@@ -21,6 +24,7 @@ import { createId, isUuid, nowIso } from './id'
 const STATUSES = new Set<CharacterStatus>(['wishlist', 'preparing', 'cosplayed', 'archived'])
 const IG_STATUSES = new Set<IgStatus>(['unshot', 'editing', 'draft', 'published'])
 const SHOPPING = new Set<ShoppingCategory>(['costume', 'wig', 'shoes', 'socks', 'props'])
+const LENS_CONDITIONS = new Set<LensCondition>(['ok', 'low_solution', 'dried', 'retired'])
 const HANDMADE = new Set<HandmadeCategory>(['craft', 'wig'])
 
 const SHOPPING_ALIAS: Record<string, ShoppingCategory> = {
@@ -44,17 +48,36 @@ const SHOPPING_ALIAS: Record<string, ShoppingCategory> = {
   道具: 'props',
 }
 
-export function serializeBackup(data: AppData): string {
+export function serializeBackup(data: AppData, reminderPrefs?: ReminderPrefs): string {
   return JSON.stringify(
     {
       app: 'cosplay-control-studio',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
+      reminderPrefs: reminderPrefs ?? undefined,
       data,
     },
     null,
     2,
   )
+}
+
+export function readReminderPrefs(raw: string): ReminderPrefs | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw) as unknown
+  } catch {
+    return null
+  }
+  const record = asRecord(parsed)
+  const prefs = record ? asRecord(record.reminderPrefs) : null
+  if (!prefs) return null
+  return {
+    lensExpiry: prefs.lensExpiry !== false,
+    appearance: prefs.appearance !== false,
+    wig: prefs.wig !== false,
+    lensCheck: prefs.lensCheck !== false,
+  }
 }
 
 export function parseBackup(raw: string): AppData {
@@ -88,6 +111,7 @@ export function mergeData(base: AppData, incoming: AppData): AppData {
     igPosts: mergeRows(base.igPosts, incoming.igPosts),
     igAssets: mergeRows(base.igAssets, incoming.igAssets),
     lenses: mergeRows(base.lenses, incoming.lenses),
+    lensPhotos: mergeRows(base.lensPhotos, incoming.lensPhotos),
     appearances: mergeRows(base.appearances, incoming.appearances),
     goals: collapseGoals(mergeRows(base.goals, incoming.goals)),
   })
@@ -96,6 +120,7 @@ export function mergeData(base: AppData, incoming: AppData): AppData {
 export function reconcile(data: AppData): AppData {
   const characterIds = new Set(data.characters.map((item) => item.id))
   const postIds = new Set(data.igPosts.map((item) => item.id))
+  const lensIds = new Set(data.lenses.map((item) => item.id))
   return {
     characters: data.characters,
     checklistItems: data.checklistItems.filter((item) => {
@@ -113,6 +138,7 @@ export function reconcile(data: AppData): AppData {
       }))
       .filter((item) => item.url || item.storagePath),
     lenses: data.lenses,
+    lensPhotos: data.lensPhotos.filter((item) => lensIds.has(item.lensId) && (item.url || item.storagePath)),
     appearances: data.appearances.map((item) =>
       item.characterId && !characterIds.has(item.characterId) ? { ...item, characterId: null } : item,
     ),
@@ -141,6 +167,9 @@ function fromAppData(input: unknown): AppData {
     lenses: arrayOf(record.lenses)
       .map((item) => readLens(item, ids, stamp))
       .filter((item): item is Lens => item !== null),
+    lensPhotos: arrayOf(record.lensPhotos)
+      .map((item) => readLensPhoto(item, ids, stamp))
+      .filter((item): item is LensPhoto => item !== null),
     appearances: arrayOf(record.appearances)
       .map((item) => readAppearance(item, ids, stamp))
       .filter((item): item is Appearance => item !== null),
@@ -357,12 +386,33 @@ function readLens(input: unknown, ids: Map<string, string>, stamp: string): Lens
   const colour = text(record.colour)
   const cycleDays = numberOr(record.cycleDays, 0)
   if (!colour || cycleDays <= 0) return null
+  const condition = LENS_CONDITIONS.has(record.condition as LensCondition) ? (record.condition as LensCondition) : 'ok'
   return {
     id: mapId(record.id, ids),
     colour,
     cycleDays: Math.min(3650, Math.round(cycleDays)),
     openedOn: parseDate(record.openedOn),
     notes: text(record.notes),
+    condition,
+    lastCheckedOn: parseDate(record.lastCheckedOn),
+    createdAt: text(record.createdAt) || stamp,
+    updatedAt: text(record.updatedAt) || stamp,
+  }
+}
+
+function readLensPhoto(input: unknown, ids: Map<string, string>, stamp: string): LensPhoto | null {
+  const record = asRecord(input)
+  if (!record) return null
+  const lensId = mapNullable(record.lensId, ids)
+  const url = text(record.url)
+  const storagePath = text(record.storagePath)
+  if (!lensId || (!url && !storagePath)) return null
+  return {
+    id: mapId(record.id, ids),
+    lensId,
+    label: text(record.label),
+    url,
+    storagePath,
     createdAt: text(record.createdAt) || stamp,
     updatedAt: text(record.updatedAt) || stamp,
   }

@@ -65,12 +65,26 @@ export interface IgAsset {
   updatedAt: string
 }
 
+export type LensCondition = 'ok' | 'low_solution' | 'dried' | 'retired'
+
 export interface Lens {
   id: string
   colour: string
   cycleDays: number
   openedOn: string
   notes: string
+  condition: LensCondition
+  lastCheckedOn: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface LensPhoto {
+  id: string
+  lensId: string
+  label: string
+  url: string
+  storagePath: string
   createdAt: string
   updatedAt: string
 }
@@ -100,8 +114,16 @@ export interface AppData {
   igPosts: IgPost[]
   igAssets: IgAsset[]
   lenses: Lens[]
+  lensPhotos: LensPhoto[]
   appearances: Appearance[]
   goals: Goal[]
+}
+
+export interface ReminderPrefs {
+  lensExpiry: boolean
+  appearance: boolean
+  wig: boolean
+  lensCheck: boolean
 }
 
 export interface ConnectionSettings {
@@ -152,6 +174,15 @@ export interface LensDraft {
   cycleDays: number
   openedOn: string
   notes: string
+  condition: LensCondition
+  lastCheckedOn: string
+}
+
+export interface LensPhotoDraft {
+  lensId: string
+  label: string
+  url: string
+  file?: File | null
 }
 
 export interface AppearanceDraft {

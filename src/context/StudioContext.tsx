@@ -16,11 +16,14 @@ import type {
   IgPost,
   Lens,
   LensDraft,
+  LensPhoto,
+  LensPhotoDraft,
   PostDraft,
+  ReminderPrefs,
 } from '../types'
-import { mergeData, parseBackup, serializeBackup } from '../lib/backup'
-import { STORAGE_BUCKET } from '../lib/constants'
-import { hkDate } from '../lib/dates'
+import { mergeData, parseBackup, readReminderPrefs, serializeBackup } from '../lib/backup'
+import { LENS_BUCKET, STORAGE_BUCKET } from '../lib/constants'
+import { diffDays, hkDate } from '../lib/dates'
 import {
   countRecords,
   deleteInData,
@@ -28,11 +31,12 @@ import {
   upsertInData,
   type DataKey,
 } from '../lib/domain'
-import { describeError } from '../lib/errors'
+import { describeError, isMissingRelation } from '../lib/errors'
 import { createId, nowIso } from '../lib/id'
 import { blobToDataUrl, compressImage } from '../lib/image'
-import { loadLocal, resolveInitialSettings, saveLocal, saveSettings } from '../lib/local'
-import { DB_TABLE, type DbRow } from '../lib/mappers'
+import { loadLocal, loadReminderPrefs, loadVapidPublicKey, resolveInitialSettings, saveLocal, saveReminderPrefs as persistReminderPrefs, saveSettings, saveVapidPublicKey } from '../lib/local'
+import { DB_TABLE, reminderPrefsFromDb, reminderPrefsToDb, type DbRow } from '../lib/mappers'
+import { isIos, isStandalone, looksLikeVapidPublicKey, urlBase64ToUint8Array } from '../lib/push'
 import {
   alignGoalIds,
   applyRemoteChange,
@@ -70,12 +74,23 @@ interface StudioContextValue {
   deleteAsset: (id: string) => Promise<void>
   saveLens: (draft: LensDraft, existing?: Lens) => Promise<void>
   deleteLens: (id: string) => Promise<void>
+  saveLensPhoto: (draft: LensPhotoDraft) => Promise<void>
+  deleteLensPhoto: (id: string) => Promise<void>
   saveAppearance: (draft: AppearanceDraft, existing?: Appearance) => Promise<void>
   deleteAppearance: (id: string) => Promise<void>
   saveGoal: (year: number, igTarget: number) => Promise<void>
   importData: (raw: string, how: 'merge' | 'replace') => Promise<void>
   exportJson: () => string
   resolveAssetUrl: (asset: IgAsset) => Promise<string>
+  resolveStoredUrl: (source: { url: string; storagePath: string }, bucket: string) => Promise<string>
+  reminderPrefs: ReminderPrefs
+  saveReminderPrefs: (prefs: ReminderPrefs) => Promise<void>
+  vapidPublicKey: string
+  saveVapidKey: (value: string) => void
+  refreshVapidKey: () => Promise<string>
+  enableBackgroundPush: () => Promise<string>
+  disableBackgroundPush: () => Promise<string>
+  sendTestNotification: () => Promise<string>
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null)
@@ -88,7 +103,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null)
   const [realtimeNotice, setRealtimeNotice] = useState<string | null>(null)
   const [localBackupCount, setLocalBackupCount] = useState(0)
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPrefs>(() => loadReminderPrefs())
+  const [vapidPublicKey, setVapidPublicKey] = useState(() => loadVapidPublicKey() || import.meta.env.VITE_VAPID_PUBLIC_KEY?.trim() || '')
   const dataRef = useRef(data)
+  const prefsRef = useRef(reminderPrefs)
+  prefsRef.current = reminderPrefs
   const sessionRef = useRef<Session | null>(null)
   const clientRef = useRef<SupabaseClient | null>(null)
   const modeRef = useRef<'local' | 'remote'>('local')
@@ -173,6 +192,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         if (cancelled) return
         dataRef.current = loaded
         setData(loaded)
+        await loadReminderRow(client, sessionRef.current?.user.id ?? '')
         unsubscribeChannel()
         const userId = sessionRef.current?.user.id
         if (userId) {
@@ -181,6 +201,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             userId,
             (table, change) => {
               if (suppressRef.current || cancelled) return
+              if (table === 'reminder_settings' && change.eventType !== 'DELETE') {
+                const next = reminderPrefsFromDb(change.new)
+                prefsRef.current = next
+                setReminderPrefs(next)
+                persistReminderPrefs(next)
+                return
+              }
               setData((current) => {
                 const next = applyRemoteChange(current, table, change as RemoteChange)
                 dataRef.current = next
@@ -379,16 +406,65 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       throw new Error('佩戴週期請介乎 1 至 3650 日。')
     }
     const now = nowIso()
+    const checked = draft.lastCheckedOn.trim()
+    if (checked && diffDays(hkDate(), checked) > 1) throw new Error('檢查日期不能晚於今天。')
     const row: Lens = {
       id: existing?.id ?? createId(),
       colour,
       cycleDays: Math.round(draft.cycleDays),
       openedOn: draft.openedOn,
       notes: draft.notes.trim(),
+      condition: draft.condition,
+      lastCheckedOn: checked,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     }
     await commit('lenses', 'upsert', row)
+  }
+
+  async function saveLensPhoto(draft: LensPhotoDraft) {
+    const lens = dataRef.current.lenses.find((item) => item.id === draft.lensId)
+    if (!lens) throw new Error('找不到這對美瞳。')
+    let url = draft.url.trim()
+    let storagePath = ''
+    const id = createId()
+    const now = nowIso()
+    if (url && !isSafeUrl(url)) throw new Error('圖片網址需要是 http 或 https 連結。')
+    if (draft.file) {
+      const blob = await compressImage(draft.file)
+      if (modeRef.current === 'local') {
+        url = await blobToDataUrl(blob)
+      } else {
+        const client = clientRef.current
+        const userId = sessionRef.current?.user.id
+        if (!client || !userId) throw new Error('請先在設定登入，再上傳圖片。')
+        storagePath = `${userId}/${id}.jpg`
+        const { error } = await client.storage.from(LENS_BUCKET).upload(storagePath, blob, {
+          contentType: 'image/jpeg',
+          upsert: false,
+        })
+        if (error) throw new Error(describeError(error))
+        url = ''
+      }
+    }
+    if (!url && !storagePath) throw new Error('請貼上圖片網址或選擇圖片。')
+    const row: LensPhoto = {
+      id,
+      lensId: lens.id,
+      label: draft.label.trim(),
+      url,
+      storagePath,
+      createdAt: now,
+      updatedAt: now,
+    }
+    try {
+      await commit('lensPhotos', 'upsert', row)
+    } catch (error) {
+      if (storagePath && clientRef.current) {
+        await clientRef.current.storage.from(LENS_BUCKET).remove([storagePath])
+      }
+      throw error
+    }
   }
 
   async function saveAppearance(draft: AppearanceDraft, existing?: Appearance) {
@@ -466,6 +542,162 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  async function loadReminderRow(client: SupabaseClient, userId: string) {
+    if (!userId) return
+    const { data: row, error } = await client.from('reminder_settings').select('*').maybeSingle()
+    if (error) {
+      if (isMissingRelation(error)) return
+      throw error
+    }
+    if (row) {
+      const next = reminderPrefsFromDb(row as DbRow)
+      prefsRef.current = next
+      setReminderPrefs(next)
+      persistReminderPrefs(next)
+      return
+    }
+    const { error: upsertError } = await client.from('reminder_settings').upsert(reminderPrefsToDb(prefsRef.current, userId))
+    if (upsertError && !isMissingRelation(upsertError)) throw upsertError
+  }
+
+  async function saveReminderPrefs(next: ReminderPrefs) {
+    prefsRef.current = next
+    setReminderPrefs(next)
+    persistReminderPrefs(next)
+    if (modeRef.current !== 'remote') return
+    const client = clientRef.current
+    const userId = sessionRef.current?.user.id
+    if (!client || !userId) return
+    const { error } = await client.from('reminder_settings').upsert(reminderPrefsToDb(next, userId))
+    if (error) throw new Error(describeError(error))
+  }
+
+  async function refreshVapidKey(): Promise<string> {
+    const client = clientRef.current
+    const fallback = loadVapidPublicKey() || import.meta.env.VITE_VAPID_PUBLIC_KEY?.trim() || ''
+    if (!client || !sessionRef.current) {
+      setVapidPublicKey(fallback)
+      return fallback
+    }
+    const { data, error } = await client.functions.invoke('send-reminders', { body: { action: 'vapid-public-key' } })
+    const remote = typeof data?.vapidPublicKey === 'string' ? data.vapidPublicKey.trim() : ''
+    if (!error && looksLikeVapidPublicKey(remote)) {
+      setVapidPublicKey(remote)
+      return remote
+    }
+    setVapidPublicKey(fallback)
+    return fallback
+  }
+
+  async function enableBackgroundPush(): Promise<string> {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      throw new Error('這部瀏覽器未支援 Web Push。請用 iPhone 或 iPad 的主畫面 App。')
+    }
+    if (isIos() && !isStandalone()) {
+      throw new Error('請先用 Safari 的「分享」→「加入主畫面」，再從主畫面開啟這個 App，然後才允許通知。')
+    }
+    if (modeRef.current !== 'remote' || !clientRef.current || !sessionRef.current) {
+      throw new Error('背景推送需要雲端連線：已儲存 Supabase URL 與 anon key，並且已登入。')
+    }
+    const permission = await Notification.requestPermission()
+    if (permission !== 'granted') throw new Error('未允許通知。可到系統設定 → 通知 → Cosplay Studio 重新開啟。')
+    const publicKey = await refreshVapidKey()
+    if (!looksLikeVapidPublicKey(publicKey)) {
+      throw new Error('尚未取得 VAPID 公開金鑰。請先部署 send-reminders，或在設定貼上公開金鑰。')
+    }
+    const registration = await navigator.serviceWorker.ready
+    const existing = await registration.pushManager.getSubscription()
+    const subscription =
+      existing ??
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      }))
+    const json = subscription.toJSON()
+    const endpoint = subscription.endpoint
+    const p256dh = json.keys?.p256dh ?? ''
+    const auth = json.keys?.auth ?? ''
+    if (!endpoint || !p256dh || !auth) throw new Error('這部裝置未能建立推送訂閱。')
+    const userId = sessionRef.current.user.id
+    const { error } = await clientRef.current.from('push_subscriptions').upsert(
+      {
+        user_id: userId,
+        endpoint,
+        p256dh,
+        auth,
+        user_agent: navigator.userAgent.slice(0, 300),
+      },
+      { onConflict: 'user_id,endpoint' },
+    )
+    if (error) throw new Error(describeError(error))
+    return '已登記這部裝置的背景推送。'
+  }
+
+  async function disableBackgroundPush(): Promise<string> {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.ready
+      const subscription = await registration.pushManager.getSubscription()
+      if (subscription) {
+        const endpoint = subscription.endpoint
+        await subscription.unsubscribe()
+        const client = clientRef.current
+        const userId = sessionRef.current?.user.id
+        if (client && userId) {
+          await client.from('push_subscriptions').delete().eq('user_id', userId).eq('endpoint', endpoint)
+        }
+      }
+    }
+    return '已關閉這部裝置的背景推送。打開 App 時的提醒仍然會顯示。'
+  }
+
+  async function sendTestNotification(): Promise<string> {
+    if (!('Notification' in window)) throw new Error('這部瀏覽器未支援通知。')
+    if (isIos() && !isStandalone()) {
+      throw new Error('請先加入主畫面，再從主畫面開啟，然後允許通知。Safari 分頁不能接收通知。')
+    }
+    const permission = await Notification.requestPermission()
+    if (permission !== 'granted') throw new Error('未允許通知。可到系統設定 → 通知 → Cosplay Studio 重新開啟。')
+    let localShown = false
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration()
+      if (registration) {
+        await registration.showNotification('Cosplay Control Studio', {
+          body: '這是測試通知。之後的提醒會在主畫面送達。',
+          lang: 'zh-HK',
+          icon: `${import.meta.env.BASE_URL}pwa-192.png`,
+          data: { url: `${import.meta.env.BASE_URL}?open=settings` },
+        })
+        localShown = true
+      }
+    }
+    if (!localShown) {
+      const shown = new Notification('Cosplay Control Studio', { body: '這是測試通知。之後的提醒會在主畫面送達。', lang: 'zh-HK' })
+      shown.close()
+      localShown = true
+    }
+    const client = clientRef.current
+    if (modeRef.current !== 'remote' || !client || !sessionRef.current) {
+      return '已在這部裝置顯示測試通知。背景推送需要雲端連線同登入。'
+    }
+    const { data, error } = await client.functions.invoke('send-reminders', { body: { action: 'test' } })
+    if (error) {
+      const detail = await functionError(error)
+      return `已在這部裝置顯示測試通知。伺服器未送出背景推送：${detail}`
+    }
+    const delivered = typeof data?.delivered === 'number' ? data.delivered : 0
+    if (delivered === 0) return '已在這部裝置顯示測試通知。這部裝置尚未登記背景推送，所以伺服器沒有另送一次。'
+    return '已顯示測試通知，並請伺服器再送一次背景推送。'
+  }
+
+  async function resolveStoredUrl(source: { url: string; storagePath: string }, bucket: string): Promise<string> {
+    if (source.url) return source.url
+    const client = clientRef.current
+    if (!source.storagePath || !client) return ''
+    const { data: signed, error } = await client.storage.from(bucket).createSignedUrl(source.storagePath, 60 * 60)
+    if (error || !signed?.signedUrl) return ''
+    return signed.signedUrl
+  }
+
   const value: StudioContextValue = {
     ready,
     mode,
@@ -530,21 +762,30 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     deleteAsset: (id) => commit('igAssets', 'delete', { id }),
     saveLens,
     deleteLens: (id) => commit('lenses', 'delete', { id }),
+    saveLensPhoto,
+    deleteLensPhoto: (id) => commit('lensPhotos', 'delete', { id }),
     saveAppearance,
     deleteAppearance: (id) => commit('appearances', 'delete', { id }),
     saveGoal,
     importData: async (raw, how) => {
       await importRecords(parseBackup(raw), how)
+      const prefs = readReminderPrefs(raw)
+      if (prefs) await saveReminderPrefs(prefs)
     },
-    exportJson: () => serializeBackup(dataRef.current),
-    resolveAssetUrl: async (asset) => {
-      if (asset.url) return asset.url
-      const client = clientRef.current
-      if (!asset.storagePath || !client) return ''
-      const { data: signed, error } = await client.storage.from(STORAGE_BUCKET).createSignedUrl(asset.storagePath, 60 * 60)
-      if (error || !signed?.signedUrl) return ''
-      return signed.signedUrl
+    exportJson: () => serializeBackup(dataRef.current, prefsRef.current),
+    resolveAssetUrl: (asset) => resolveStoredUrl(asset, STORAGE_BUCKET),
+    resolveStoredUrl,
+    reminderPrefs,
+    saveReminderPrefs,
+    vapidPublicKey,
+    saveVapidKey: (value) => {
+      saveVapidPublicKey(value)
+      setVapidPublicKey(value.trim())
     },
+    refreshVapidKey,
+    enableBackgroundPush,
+    disableBackgroundPush,
+    sendTestNotification,
   }
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>
@@ -585,16 +826,39 @@ function isSafeUrl(value: string): boolean {
 }
 
 async function removeStoredFiles(client: SupabaseClient, data: AppData, key: DataKey, id: string) {
-  const paths: string[] = []
+  const igPaths: string[] = []
+  const lensPaths: string[] = []
   if (key === 'igAssets') {
     const asset = data.igAssets.find((item) => item.id === id)
-    if (asset?.storagePath) paths.push(asset.storagePath)
+    if (asset?.storagePath) igPaths.push(asset.storagePath)
   }
   if (key === 'igPosts') {
     data.igAssets.forEach((asset) => {
-      if (asset.igPostId === id && asset.storagePath) paths.push(asset.storagePath)
+      if (asset.igPostId === id && asset.storagePath) igPaths.push(asset.storagePath)
     })
   }
-  if (paths.length === 0) return
-  await client.storage.from(STORAGE_BUCKET).remove(paths)
+  if (key === 'lensPhotos') {
+    const photo = data.lensPhotos.find((item) => item.id === id)
+    if (photo?.storagePath) lensPaths.push(photo.storagePath)
+  }
+  if (key === 'lenses') {
+    data.lensPhotos.forEach((photo) => {
+      if (photo.lensId === id && photo.storagePath) lensPaths.push(photo.storagePath)
+    })
+  }
+  if (igPaths.length > 0) await client.storage.from(STORAGE_BUCKET).remove(igPaths)
+  if (lensPaths.length > 0) await client.storage.from(LENS_BUCKET).remove(lensPaths)
+}
+
+async function functionError(error: unknown): Promise<string> {
+  const context = typeof error === 'object' && error !== null && 'context' in error ? error.context : null
+  if (context instanceof Response) {
+    try {
+      const body = (await context.json()) as { error?: string }
+      if (body.error) return body.error
+    } catch {
+      // The body is not JSON.
+    }
+  }
+  return describeError(error)
 }

@@ -7,6 +7,7 @@ import type {
   IgAsset,
   IgPost,
   Lens,
+  LensPhoto,
 } from '../types'
 
 export type DataKey = keyof AppData
@@ -27,6 +28,7 @@ export function emptyData(): AppData {
     igPosts: [],
     igAssets: [],
     lenses: [],
+    lensPhotos: [],
     appearances: [],
     goals: [],
   }
@@ -39,6 +41,7 @@ export function countRecords(data: AppData): number {
     data.igPosts.length +
     data.igAssets.length +
     data.lenses.length +
+    data.lensPhotos.length +
     data.appearances.length +
     data.goals.length
   )
@@ -200,6 +203,8 @@ export function upsertInData(data: AppData, key: DataKey, row: { id: string }): 
       return { ...data, igAssets: upsertRow(data.igAssets, row as IgAsset) }
     case 'lenses':
       return { ...data, lenses: upsertRow(data.lenses, row as Lens) }
+    case 'lensPhotos':
+      return { ...data, lensPhotos: upsertRow(data.lensPhotos, row as LensPhoto) }
     case 'appearances':
       return { ...data, appearances: upsertRow(data.appearances, row as Appearance) }
     case 'goals':
@@ -220,7 +225,13 @@ export function deleteInData(data: AppData, key: DataKey, id: string): AppData {
     case 'igAssets':
       return { ...data, igAssets: data.igAssets.filter((item) => item.id !== id) }
     case 'lenses':
-      return { ...data, lenses: data.lenses.filter((item) => item.id !== id) }
+      return {
+        ...data,
+        lenses: data.lenses.filter((item) => item.id !== id),
+        lensPhotos: data.lensPhotos.filter((item) => item.lensId !== id),
+      }
+    case 'lensPhotos':
+      return { ...data, lensPhotos: data.lensPhotos.filter((item) => item.id !== id) }
     case 'appearances':
       return { ...data, appearances: data.appearances.filter((item) => item.id !== id) }
     case 'goals':

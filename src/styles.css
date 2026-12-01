@@ -232,8 +232,9 @@ input, select, textarea {
   font-size: 16px;
 }
 textarea { min-height: 96px; resize: vertical; }
-.check-line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.check-line input { width: 22px; height: 22px; accent-color: #8d7b6c; }
+.check-line { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; }
+.check-line input { width: 22px; height: 22px; margin-top: 2px; accent-color: #8d7b6c; flex: none; }
+.check-line span { min-width: 0; }
 .stack { display: grid; gap: 10px; }
 .check-row {
   display: grid;
@@ -277,8 +278,41 @@ textarea { min-height: 96px; resize: vertical; }
   box-shadow: inset 4px 0 0 var(--red), var(--shadow);
 }
 .lens-card.is-ok { box-shadow: inset 4px 0 0 var(--mint), var(--shadow); }
+.lens-card.is-due { border-color: #d2c296; }
+.lens-card.is-focused { outline: 2px solid var(--veil); outline-offset: 2px; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.lens-cover { position: relative; }
+.lens-cover .tag { position: absolute; right: 8px; bottom: 8px; }
+.lens-hero, .photo-empty {
+  width: 100%;
+  min-height: 96px;
+  border-radius: 16px;
+  background: var(--milk);
+  border: 1px solid var(--line);
+}
+.lens-hero { max-height: 220px; object-fit: cover; }
+.photo-empty {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  color: var(--ink-soft);
+  border-style: dashed;
+}
+.pill.on.gold { background: #d2c296; color: var(--gold-ink); }
+.pill.on.bad { background: #e7bdb6; color: var(--red-deep); }
+.pill.on.quiet { background: #e4e0d6; color: var(--ink-soft); }
+.reminder-board { display: grid; gap: 10px; margin-bottom: 16px; }
+.reminder-card { display: grid; gap: 8px; }
+.reminder-card h3 { margin: 0; font-size: 20px; }
+.reminder-card.is-gold { box-shadow: inset 4px 0 0 #d2c296, var(--shadow); background: linear-gradient(180deg, #fbf6ea, var(--gold-wash)); }
+.reminder-card.is-red { box-shadow: inset 4px 0 0 var(--red), var(--shadow); background: linear-gradient(180deg, #fbf6f4, var(--red-wash)); }
+.reminder-card.is-mint { box-shadow: inset 4px 0 0 var(--mint), var(--shadow); }
+.reminder-card.is-veil { box-shadow: inset 4px 0 0 var(--veil), var(--shadow); }
+.span-2 { grid-column: 1 / -1; }
 
 .thumb-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.lens-card .thumb { width: 112px; height: 112px; }
 .thumb {
   width: 84px;
   height: 84px;

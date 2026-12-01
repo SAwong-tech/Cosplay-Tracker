@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
+import type { ReminderPrefs } from '../types'
 import { parseBackup } from '../lib/backup'
 import { hkDate } from '../lib/dates'
 import { countRecords } from '../lib/domain'
+import { isIos, isStandalone } from '../lib/push'
 import { PageIntro } from '../components/Layout'
 import { Field, messageOf, useConfirm } from '../components/ui'
 
@@ -17,7 +19,19 @@ export function Settings() {
   const [password, setPassword] = useState('')
   const [raw, setRaw] = useState('')
   const [summary, setSummary] = useState('')
+  const [vapid, setVapid] = useState(studio.vapidPublicKey)
+  const [pushNote, setPushNote] = useState<string | null>(null)
+  const [pushError, setPushError] = useState<string | null>(null)
   const { ask, dialog } = useConfirm()
+  const permission = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+
+  useEffect(() => {
+    void studio.refreshVapidKey().then((key) => {
+      if (key) setVapid(key)
+    })
+    // The refresher reads the current session through refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studio.mode, studio.email])
 
   function saveConnection(event: FormEvent) {
     event.preventDefault()
@@ -67,6 +81,28 @@ export function Settings() {
     reader.readAsText(file)
   }
 
+  async function togglePref(key: keyof ReminderPrefs) {
+    setPushError(null)
+    setPushNote(null)
+    try {
+      await studio.saveReminderPrefs({ ...studio.reminderPrefs, [key]: !studio.reminderPrefs[key] })
+    } catch (caught) {
+      setPushError(messageOf(caught))
+    }
+  }
+
+  async function runPush(action: 'enable' | 'test' | 'disable') {
+    setPushError(null)
+    setPushNote(null)
+    try {
+      if (action === 'enable') setPushNote(await studio.enableBackgroundPush())
+      if (action === 'test') setPushNote(await studio.sendTestNotification())
+      if (action === 'disable') setPushNote(await studio.disableBackgroundPush())
+    } catch (caught) {
+      setPushError(messageOf(caught))
+    }
+  }
+
   function download() {
     const blob = new Blob([studio.exportJson()], { type: 'application/json' })
     const href = URL.createObjectURL(blob)
@@ -79,10 +115,80 @@ export function Settings() {
 
   const modeLabel = studio.mode === 'local' ? '本機模式' : studio.email ? `已登入 ${studio.email}` : '雲端未登入'
 
+function permissionLabel(permission: NotificationPermission | 'unsupported'): string {
+  if (permission === 'unsupported') return '這部瀏覽器未支援'
+  if (permission === 'granted') return '已允許'
+  if (permission === 'denied') return '已拒絕'
+  return '尚未決定'
+}
+
   return (
     <>
       <PageIntro title="設定" lede="留空即用這部瀏覽器的 localStorage。填上 Supabase URL 與 anon key 後，登入的裝置會即時同步。" />
       <div className="card-grid">
+        <section className="card stack span-2">
+          <h2>提醒</h2>
+          <p className="muted">打開 App 就會看到未處理的提醒。本機模式和雲端模式都會顯示，不需要推送伺服器。</p>
+          <label className="check-line">
+            <input type="checkbox" checked={studio.reminderPrefs.lensExpiry} onChange={() => void togglePref('lensExpiry')} />
+            <span>Colour Con 到期：進入 30 日提醒時通知一次，過期再通知一次。</span>
+          </label>
+          <label className="check-line">
+            <input type="checkbox" checked={studio.reminderPrefs.appearance} onChange={() => void togglePref('appearance')} />
+            <span>即將出角：出角前 7 日，以及前 1 日。</span>
+          </label>
+          <label className="check-line">
+            <input type="checkbox" checked={studio.reminderPrefs.wig} onChange={() => void togglePref('wig')} />
+            <span>本月整毛：每月開始和月中，如果這個月仍有未完成的整毛。</span>
+          </label>
+          <label className="check-line">
+            <input type="checkbox" checked={studio.reminderPrefs.lensCheck} onChange={() => void togglePref('lensCheck')} />
+            <span>Colour Con 狀況：每 14 日檢查護理液和鏡片有沒有乾涸。按下「已檢查」就重新計時。</span>
+          </label>
+          <h3>iPhone / iPad 通知</h3>
+          <p>
+            請用 Safari 的「分享」→「加入主畫面」，再從主畫面開啟這個 App，然後允許通知。在 Safari 分頁裡面不能收到背景推送。
+            {isIos() && !isStandalone() ? ' 目前似乎不是從主畫面開啟。' : ''}
+            {isStandalone() ? ' 目前是從主畫面開啟。' : ''}
+          </p>
+          <p className="muted">
+            背景推送需要雲端連線（已儲存 Supabase URL 與 anon / publishable key，並且已登入），以及已部署並排程 send-reminders。本機模式仍然會在打開 App 時顯示提醒。
+          </p>
+          <p className="muted">通知權限：{permissionLabel(permission)}。如果之前按了不允許，請到系統設定 → 通知 → Cosplay Studio 重新開啟。</p>
+          <Field label="VAPID 公開金鑰（可留空，登入後會向雲端讀取）">
+            <input
+              value={vapid}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="公開金鑰，不是 private key"
+              onChange={(event) => setVapid(event.target.value)}
+            />
+          </Field>
+          <div className="row-actions">
+            <button
+              className="btn quiet"
+              type="button"
+              onClick={() => {
+                studio.saveVapidKey(vapid)
+                setPushError(null)
+                setPushNote('已儲存這部裝置的公開金鑰。')
+              }}
+            >
+              儲存公開金鑰
+            </button>
+            <button className="btn primary" type="button" onClick={() => void runPush('enable')}>
+              允許通知並登記
+            </button>
+            <button className="btn gold" type="button" onClick={() => void runPush('test')}>
+              傳送測試通知
+            </button>
+            <button className="btn quiet" type="button" onClick={() => void runPush('disable')}>
+              關閉這部裝置的背景推送
+            </button>
+          </div>
+          {pushError ? <p className="form-error">{pushError}</p> : null}
+          {pushNote ? <p>{pushNote}</p> : null}
+        </section>
         <form className="card" onSubmit={saveConnection}>
           <h2>雲端連線</h2>
           <p className="muted">{modeLabel}</p>

@@ -1,0 +1,10 @@
+# Edge Function settings for Cosplay Control Studio.
+# verify_jwt stays off because the daily job authenticates with the project
+# secret key on the apikey header, which is not a user JWT. The function
+# rejects every other caller except a signed-in user asking for the public
+# VAPID key or a test push.
+
+project_id = "cosplay-control-studio"
+
+[functions.send-reminders]
+verify_jwt = false

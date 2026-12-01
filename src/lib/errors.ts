@@ -13,6 +13,12 @@ export function describeError(error: unknown, fallback = '同步未完成。'): 
   return message || fallback
 }
 
+export function isMissingRelation(error: unknown): boolean {
+  const message = readMessage(error)
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+  return code === 'PGRST205' || code === '42P01' || /could not find the table|schema cache/i.test(message)
+}
+
 function readMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') {

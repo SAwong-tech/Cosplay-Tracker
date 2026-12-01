@@ -9,8 +9,9 @@ Wong Sarina（香港）嘅個人角色工作室。用「微睡みの天使」低
 1. **總覽儀表板**：年度 IG 目標（預設 80 篇，年份同目標可改）、Colour Con 到期卡（30 日內用 `#d2c296`，已過期用淡紅）、本月整毛優先、即將出角。
 2. **角色管理中心**：靈感池、籌備中、已出待出片、已完結。另有可搜尋嘅角色名單，按呢四個狀態分組，組內再按名稱同版本排列；撳名稱就打開該角色完整卡片。篩選 Female / Male、尚欠購物、尚欠手作/整毛、雙人合作 with frd。每張卡有角色名、作品、版本（私服 / 古風 / 性轉或自訂）、預計月份、場地、購物清單（服裝 / 假髮 / 鞋 / 襪 / 道具）、手作／整毛清單、出片清單（同一角色可以有多個造型，例如同行任務、y2k）、自動籌備完成度，以及連結嘅 IG 素材。出片清單只係角色卡上嘅核對，唔會計入年度 IG 目標，亦唔會自動改角色狀態。
 3. **IG 內容排程**：每則內容可以連結一個角色，亦可以揀「不連結角色」（例如合作相）。狀態係未拍攝、修圖剪輯中、📲 IG Draft、✅ 已發佈。類型標籤係 Pics、Reel、Dance、妝轉、仿拍、Vlog、CP、Day/Night。每張卡有 Caption 文案靈感。未連結角色而狀態為已發佈的帖，仍然計入年度出片目標。
-4. **美瞳與假髮管家**：美瞳顏色、佩戴週期、開封日，到期日自動係開封日加週期日數。整毛清單按月排列。
-5. **設定**：`SUPABASE_URL`、`SUPABASE_ANON_KEY`、匯出 JSON 備份、匯入 JSON 資料。刪除都要確認。
+4. **美瞳與假髮管家**：美瞳顏色、佩戴週期、開封日，到期日自動係開封日加週期日數。每對可以貼多張訂購／產品相片，標記狀況（正常 / 護理液不足 / 已乾涸 / 已棄用），撳「已檢查」就由今日重新計 14 日。整毛清單按月排列。
+5. **提醒**：打開 App 就會見到 Colour Con 30 日內或已過期、7 日內出角、本月未完成整毛，以及超過 14 日未檢查嘅美瞳。設定可以逐項開關。iPhone / iPad 要加入主畫面並允許通知，背景推送先會喺未打開 App 時送到。
+6. **設定**：`SUPABASE_URL`、`SUPABASE_ANON_KEY`、提醒開關、通知權限同測試、匯出 JSON 備份、匯入 JSON 資料。刪除都要確認。
 
 手機係單欄卡片加底欄；iPad 及以上係側欄加兩欄卡片。清單唔會用會截斷文字嘅闊表格。
 
@@ -41,6 +42,7 @@ npm run preview
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | 可選 | 專案 API URL，例如 `https://<ref>.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | 可選 | publishable / anon key。唔好用 service role |
+| `VITE_VAPID_PUBLIC_KEY` | 可選 | Web Push 公開金鑰。登入後 App 會優先向 `send-reminders` 讀取，呢個只係後備。唔好放 private key |
 
 程式揀連線嘅次序：
 
@@ -70,13 +72,20 @@ Vite `base` 係 `/Cosplay-Tracker/`。部署檔係 `.github/workflows/pages.yml`
 2. 如要喺 build 時帶入連線，到 Settings → Secrets and variables → Actions 新增：
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
-3. 兩個 secret 都可以留空。留空時網站仍然可以本機預覽；用家之後喺設定頁輸入同一組值。
+   - `VITE_VAPID_PUBLIC_KEY`（可選，只係公開金鑰）
+3. 三個 secret 都可以留空。留空時網站仍然可以本機預覽；用家之後喺設定頁輸入同一組值。VAPID 公開金鑰亦可以喺登入後由 Edge Function 提供。
 
 iPhone / iPad Safari：用分享 → 加至主畫面。Manifest 係 `standalone`，有 `apple-touch-icon`、`theme-color`（`#e0decd`）同 `viewport-fit=cover`。版面用 safe-area，避開瀏海同 Home 指示條。
 
 ## Supabase 接手
 
-Migration：先 `supabase/migrations/20261128180000_cosplay_control_studio.sql`，再 `supabase/migrations/20261130040000_checklist_publish_items.sql`。已經行過第一份嘅專案，只需再行第二份。第二份只放寬 `checklist_items` 嘅檢查，加入 `list_type = publish`。
+Migration 順序：
+
+1. `supabase/migrations/20261128180000_cosplay_control_studio.sql`
+2. `supabase/migrations/20261130040000_checklist_publish_items.sql`（只放寬 `checklist_items`，加入 `list_type = publish`）
+3. `supabase/migrations/20261201120000_lens_photos_and_reminders.sql`（美瞳相片、狀況、提醒設定、推送訂閱）
+
+已經行過前面嘅專案，只需再行未行過嘅檔。唔好改寫舊檔。
 
 喺 SQL Editor 整份執行，或者用 Supabase CLI `supabase db push`。新表要有明確 `GRANT` 先至會經 Data API 見到。
 
@@ -88,9 +97,9 @@ Auth：
    - Redirect URLs 同時加上 `http://localhost:5173/Cosplay-Tracker/` 同上面嘅 Pages 網址。
 3. 如果開咗 Confirm email，註冊後要先撳信入面嘅連結，先會有 session。本機模式唔使用 Auth。
 
-Realtime：migration 會把七張表加進 `supabase_realtime`，並設 `replica identity full`，等刪除事件都帶到 `user_id`。
+Realtime：migration 會把業務表加進 `supabase_realtime`，並設 `replica identity full`，等刪除事件都帶到 `user_id`。美瞳相片同提醒設定都有。推送訂閱同 notification log 唔經 Realtime。
 
-Storage：私人 bucket `ig-assets`，上限 5 MB，MIME 係 jpeg / png / webp / gif。上傳路徑係 `{auth.uid()}/{assetId}.jpg`。畫面用一小時有效嘅 signed URL 顯示。本機模式唔經 Storage，圖片會壓成 JPEG data URL，太大就會要求改用連結或雲端。
+Storage：私人 bucket `ig-assets` 同 `lens-photos`，上限都係 5 MB，MIME 係 jpeg / png / webp / gif。上傳路徑係 `{auth.uid()}/{id}.jpg`。畫面用一小時有效嘅 signed URL 顯示。本機模式唔經 Storage，圖片會壓成 JPEG data URL，太大就會要求改用連結或雲端。`lens-photos` 只可以讀寫自己資料夾入面嘅檔。
 
 RLS：每張表 `enable row level security`。`authenticated` 只可以 `select` / `insert` / `update` / `delete` `user_id = (select auth.uid())` 嘅列。`UPDATE` 有 `USING` 同 `WITH CHECK`，避免改走 `user_id`。`anon` 冇權限。`service_role` 有表權限，但仍然 bypass RLS，只可以用喺伺服器，唔好放進網頁。
 
@@ -168,10 +177,43 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 | `opened_on` | date | 可空，代表未開封 |
 | `expiry_on` | date | generated：`opened_on + cycle_days`。程式本地亦用同一條式，所以本機同雲端一致 |
 | `notes` | text | 備註 |
+| `condition` | text | `ok` 正常、`low_solution` 護理液不足、`dried` 已乾涸、`retired` 已棄用。預設 `ok` |
+| `last_checked_on` | date | 可空。撳「已檢查」就寫入香港今日。空就由 `created_at` 嘅香港日期起計 14 日 |
 
-今日（香港）晚過到期日先算已過期。到期日當日，以及未來 30 日內（含第 30 日），用金色提醒。
+今日（香港）晚過到期日先算已過期。到期日當日，以及未來 30 日內（含第 30 日），用金色提醒。已乾涸或已棄用唔會再推送到期同檢查提醒，卡片仍然留低。
 
 索引：`(user_id, expiry_on)`。
+
+### `lens_photos`
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| `lens_id` | uuid | 刪美瞳時 cascade |
+| `label` | text | 備註，例如訂單 |
+| `url` | text | 外鏈或本機 data URL |
+| `storage_path` | text | `lens-photos` 路徑。`url` 同 `storage_path` 至少一個有值 |
+
+索引：`(lens_id)`，以及 `(user_id, lens_id)`。
+
+### `reminder_settings`
+
+每個使用者一列。冇呢列就當四項提醒都開。
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| `user_id` | uuid | 主鍵 |
+| `lens_expiry` | boolean | Colour Con 30 日同過期 |
+| `appearance` | boolean | 出角前 7 日、前 1 日 |
+| `wig` | boolean | 本月未完成整毛 |
+| `lens_check` | boolean | 每 14 日檢查護理液同乾濕 |
+
+### `push_subscriptions`
+
+一部已安裝嘅 PWA、一個 push endpoint 一列。`endpoint` 必須係 `https://`。RLS 只准讀寫自己嘅列。
+
+### `notification_log`
+
+背景推送嘅去重鍵。只授予 `service_role`，瀏覽器讀唔到。同一個 `user_id` + `dedupe_key` 只會送一次。例如 `lens-soon:{id}:{expiry}`、`lens-expired:{id}:{expiry}`、`appearance-week:{id}:{date}`、`appearance-day:{id}:{date}`、`wig-start:{YYYY-MM}`、`wig-mid:{YYYY-MM}`、`lens-check:{id}:{anchor}`。
 
 ### `appearances`
 
@@ -201,7 +243,7 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 ```json
 {
   "app": "cosplay-control-studio",
-  "version": 1,
+  "version": 2,
   "exportedAt": "2026-11-28T00:00:00.000Z",
   "data": {
     "characters": [],
@@ -209,13 +251,14 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
     "igPosts": [],
     "igAssets": [],
     "lenses": [],
+    "lensPhotos": [],
     "appearances": [],
     "goals": []
   }
 }
 ```
 
-欄位用 camelCase，同程式入面嘅型別一致。合併匯入以 `id` 為準，`updatedAt` 較新嘅覆蓋舊嘅。取代全部會先清走雲端上呢個使用者嘅列，再寫入檔案。
+欄位用 camelCase，同程式入面嘅型別一致。第 2 版可以有 `reminderPrefs` 同 `lensPhotos`。舊第 1 版冇呢啲欄都讀得，美瞳狀況會當 `ok`、未檢查。合併匯入以 `id` 為準，`updatedAt` 較新嘅覆蓋舊嘅。取代全部會先清走雲端上呢個使用者嘅列，再寫入檔案。沒有對應美瞳嘅相片會丟棄。
 
 亦可以直接匯入角色陣列，方便一次過帶入現有清單。冇 UUID 嘅 id 會改寫成新 id，清單會跟住角色。
 
@@ -255,13 +298,88 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 | `src/lib/backup.ts` | JSON 解析同合併 |
 | `src/lib/domain.ts` | 完成度、篩選、目標、刪除時嘅連動 |
 | `src/lib/dates.ts` | 香港日期同美瞳到期 |
+| `src/lib/reminders.ts` | 打開 App 同背景推送共用嘅提醒規則 |
 | `src/lib/mappers.ts` | camelCase 同資料庫欄位對照 |
 | `src/lib/remote.ts` | Supabase 讀寫同訂閱 |
+| `public/sw-push.js` | Service worker 嘅 push 同撳通知 |
 | `public/` | 圖示、manifest 用嘅 PNG、GitHub Pages `404.html` |
 | `supabase/migrations` | 資料表、索引、RLS、Storage policy |
+| `supabase/functions/send-reminders` | 每日背景推送 |
 
-PWA 用 `vite-plugin-pwa`。Service worker 嘅 navigation fallback 係 `/Cosplay-Tracker/index.html`。
+PWA 用 `vite-plugin-pwa`。Service worker 嘅 navigation fallback 係 `/Cosplay-Tracker/index.html`，並用 `importScripts` 載入 `sw-push.js`。撳通知會打開 `/Cosplay-Tracker/?open=gear`（美瞳）、`open=dashboard&focus=appearance`（出角）或 `open=gear&focus=wig`（整毛）。
+
+## 提醒同背景推送
+
+打開 App 時嘅提醒唔使伺服器，本機同雲端都有。規則（日期一律 `Asia/Hong_Kong`）：
+
+- Colour Con：進入現有 30 日金色窗口通知一次，過期再通知一次。已乾涸、已棄用唔送。
+- 出角：前 7 日一次（如果排程遲咗，2 至 6 日仍然補送呢一次），前 1 日再送一次。App 裡面 0 至 7 日都會見到。
+- 整毛：今個月仲有未完成嘅整毛，App 打開就顯示。背景推送只喺每月 1–3 日同 15–17 日各送一次。
+- 狀況檢查：由 `last_checked_on` 起計，未檢查就由加入嗰日嘅香港日期起計，滿 14 日提醒。撳「已檢查」寫入今日並重新計時。超過 3 對會合併做一則推送。
+
+iPhone / iPad（iOS 16.4+）要先「分享 → 加入主畫面」，再由主畫面開啟，先可以允許通知。Safari 分頁收唔到背景推送。
+
+背景推送仲要：
+
+1. 設定頁已儲存 Supabase URL 同 anon / publishable key，並且已登入。唔好用 secret / service role。
+2. 套用上面第三份 migration。
+3. 喺自己部電腦產生 VAPID 金鑰，唔好將 private key 提交：
+
+```bash
+npx web-push generate-vapid-keys
+```
+
+4. 喺 Supabase Dashboard → Edge Functions → Secrets 設定（只放喺伺服器）：
+
+| Secret | 說明 |
+| --- | --- |
+| `VAPID_PUBLIC_KEY` | 上一步嘅 Public Key |
+| `VAPID_PRIVATE_KEY` | 上一步嘅 Private Key。唔好寫入 repo、GitHub Actions 或瀏覽器 |
+| `VAPID_SUBJECT` | `mailto:` 你嘅電郵，例如 `mailto:you@example.com` |
+
+`SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 同新嘅 `SUPABASE_SECRET_KEYS` 由平台注入，唔使自己再貼一份。函式用 service role / secret key 先可以讀所有使用者嘅訂閱；瀏覽器只會用 anon key。
+
+5. 部署函式。`supabase/config.toml` 已將 `verify_jwt` 關掉，因為每日工作用 secret key 而唔係 user JWT。函式自己會拒絕 anon key。
+
+```bash
+supabase login
+supabase link --project-ref tpiemquksgwqylfcrpgp
+supabase functions deploy send-reminders --project-ref tpiemquksgwqylfcrpgp
+```
+
+6. Database → Extensions 開啟 `pg_cron` 同 `pg_net`。
+7. 將專案 URL 同 **secret key**（Dashboard → Settings → API Keys 入面名為 `default` 嘅 secret，或者仍然係 legacy `service_role` JWT）放進 Vault。唔好將真實 key 寫入 SQL 檔。
+
+```sql
+select vault.create_secret('https://tpiemquksgwqylfcrpgp.supabase.co', 'project_url');
+select vault.create_secret('YOUR_SUPABASE_SECRET_KEY', 'secret_key');
+```
+
+8. 用 Vault 入面嘅值排程。下面係每日 00:00 UTC（香港時間 08:00）。可以改 cron。
+
+```sql
+select cron.schedule(
+  'cosplay-control-studio-reminders',
+  '0 0 * * *',
+  $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/send-reminders',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'secret_key')
+    ),
+    body := '{"action":"run"}'::jsonb
+  ) as request_id;
+  $$
+);
+```
+
+`pg_net` 送出前會把解密咗嘅 key 留喺 `net.http_request_queue`。任何可以登入資料庫嘅角色都睇到，所以呢個排程只可以喺你自己嘅專案用。
+
+9. 喺 iPhone 主畫面打開 App → 設定 → 允許通知並登記 → 傳送測試通知。測試會先喺呢部裝置顯示一則，如果已經登記，再請伺服器送一次背景推送。
+
+登入後設定頁會向函式讀 VAPID 公開金鑰。函式未部署之前，可以將**公開**金鑰貼喺設定頁，先完成訂閱。Private key 永遠唔好貼落瀏覽器。
 
 ## English
 
-Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, and Instagram planning. Instagram posts can stay unlinked from a character and still count toward the yearly goal once published. The character page includes a searchable name directory, grouped by status, that opens the full card. Each character card has a 出片 checklist; checking those items does not change the yearly Instagram goal. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
+Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, reminders, and Instagram planning. Opening the app shows Colour Con expiry, upcoming appearances, unfinished wig work, and a 14-day solution check. Background Web Push needs the PWA on the iOS Home Screen, notification permission, a logged-in Supabase session, VAPID secrets on the `send-reminders` Edge Function, and the daily `pg_cron` schedule documented above. Do not commit the VAPID private key or the service role key. Instagram posts can stay unlinked from a character and still count toward the yearly goal once published. The character page includes a searchable name directory, grouped by status, that opens the full card. Each character card has a 出片 checklist; checking those items does not change the yearly Instagram goal. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
