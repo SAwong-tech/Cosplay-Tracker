@@ -163,13 +163,31 @@ export function listedPlanYears(characters: Pick<Character, 'planYear'>[], today
   return [...years].sort()
 }
 
-export function planYearChoices(selected: string, todayYear: number): string[] {
+/** Earliest year the card menu always offers, so a one-year lookback cannot drop 2024 again. */
+const PLAN_YEAR_FLOOR = 2024
+/** Years kept after the current Hong Kong year. */
+const PLAN_YEAR_AHEAD = 4
+
+export function planYearChoices(selected: string, todayYear: number, storedYears: Iterable<string> = []): string[] {
   const years = new Set<string>()
-  const start = Math.max(2000, todayYear - 1)
-  const end = Math.min(2100, todayYear + 4)
-  for (let year = start; year <= end; year += 1) years.add(String(year))
-  if (isPlanYear(selected)) years.add(selected)
-  return [...years].sort()
+  let earliest = PLAN_YEAR_FLOOR
+  const consider = (value: string) => {
+    if (!isPlanYear(value)) return
+    years.add(value)
+    const numeric = Number(value)
+    if (numeric < earliest) earliest = numeric
+  }
+  consider(selected)
+  for (const year of storedYears) consider(year)
+
+  const anchor = todayYear >= 2000 && todayYear <= 2100 ? todayYear : PLAN_YEAR_FLOOR
+  const start = Math.max(2000, Math.min(earliest, anchor))
+  const end = Math.min(2100, Math.max(start, anchor + PLAN_YEAR_AHEAD))
+  for (let year = start; year <= end; year += 1) {
+    const value = String(year)
+    if (isPlanYear(value)) years.add(value)
+  }
+  return [...years].sort((left, right) => Number(left) - Number(right))
 }
 
 export function goalForYear(goals: Goal[], year: number): { year: number; igTarget: number; id: string | null } {
@@ -267,6 +285,16 @@ export function directoryCharacters(characters: Character[]): Character[] {
     if (byStatus !== 0) return byStatus
     return compareCharactersByPlan(left, right)
   })
+}
+
+export function directoryForStatus(
+  characters: Character[],
+  status: Character['status'],
+  year: 'all' | 'unset' | string,
+): Character[] {
+  return directoryCharacters(
+    characters.filter((character) => character.status === status && matchesPlanYear(character, year)),
+  )
 }
 
 export function assetsForCharacter(assets: IgAsset[], characterId: string): IgAsset[] {

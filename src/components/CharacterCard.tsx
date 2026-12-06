@@ -3,7 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterDraft, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
 import { HANDMADE_CATEGORIES, PLAN_MONTHS, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
 import { hkMonth, hkYear } from '../lib/dates'
-import { planMonth, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
+import { monthYear, planMonth, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
 import { messageOf, ProgressBar, useConfirm } from './ui'
 
 const STATUS_LABEL: Record<CharacterStatus, string> = {
@@ -275,10 +275,15 @@ export function CharacterForm({
   onClose: () => void
   onSubmit: (draft: CharacterDraft) => Promise<void>
 }) {
+  const { data } = useStudio()
   const [draft, setDraft] = useState(initial)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const todayYear = hkYear()
+  const yearOptions = planYearChoices(draft.planYear, todayYear, [
+    monthYear(draft.expectedMonth),
+    ...data.characters.flatMap((character) => [character.planYear, monthYear(character.expectedMonth)]),
+  ])
 
   function changeYear(planYear: string) {
     setDraft((current) => {
@@ -357,7 +362,7 @@ export function CharacterForm({
           <span>年份</span>
           <select value={draft.planYear} onChange={(event) => changeYear(event.target.value)}>
             <option value="">待定</option>
-            {planYearChoices(draft.planYear, todayYear).map((year) => (
+            {yearOptions.map((year) => (
               <option key={year} value={year}>
                 {year}
               </option>
