@@ -15,6 +15,7 @@ describe('JSON backup and character-list import', () => {
       gender: 'female',
       status: 'preparing',
       expectedMonth: '2026-12',
+      planYear: '2026',
       venue: 'C3',
       isCollab: false,
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -50,6 +51,7 @@ describe('JSON backup and character-list import', () => {
       gender: 'female',
       status: 'preparing',
       expectedMonth: '2026-08',
+      planYear: '2026',
       venue: 'Comiket',
       isCollab: true,
     })
@@ -75,6 +77,86 @@ describe('JSON backup and character-list import', () => {
     )
     expect(isUuid(flat.characters[0]?.id ?? '')).toBe(true)
     expect(flat.checklistItems[0]?.characterId).toBe(flat.characters[0]?.id)
+    expect(flat.characters[0]?.planYear).toBe('')
+  })
+
+  it('defaults a missing year from the month and still accepts captions and assets', () => {
+    const parsed = parseBackup(
+      JSON.stringify({
+        characters: [
+          {
+            id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+            name: '甘雨',
+            series: '',
+            version: '',
+            gender: 'female',
+            status: 'preparing',
+            expectedMonth: '2026-07',
+            venue: '',
+            isCollab: false,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb',
+            name: '胡桃',
+            series: '',
+            version: '',
+            gender: 'female',
+            status: 'wishlist',
+            expectedMonth: '2026-08',
+            planYear: '',
+            venue: '',
+            isCollab: false,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        checklistItems: [],
+        igPosts: [
+          {
+            id: 'cccccccc-cccc-7ccc-8ccc-cccccccccccc',
+            characterId: null,
+            title: '舊稿',
+            status: 'editing',
+            contentTypes: ['reel'],
+            caption: '舊文案留低',
+            publishedOn: '',
+            createdAt: '2026-06-01T00:00:00.000Z',
+            updatedAt: '2026-06-01T00:00:00.000Z',
+          },
+        ],
+        igAssets: [
+          {
+            id: 'dddddddd-dddd-7ddd-8ddd-dddddddddddd',
+            characterId: null,
+            igPostId: 'cccccccc-cccc-7ccc-8ccc-cccccccccccc',
+            label: '花絮',
+            url: 'https://example.com/a.jpg',
+            storagePath: '',
+            createdAt: '2026-06-01T00:00:00.000Z',
+            updatedAt: '2026-06-01T00:00:00.000Z',
+          },
+        ],
+        lenses: [],
+        appearances: [],
+        goals: [],
+      }),
+    )
+    expect(parsed.characters.map((item) => [item.name, item.planYear, item.expectedMonth])).toEqual([
+      ['甘雨', '2026', '2026-07'],
+      ['胡桃', '', '2026-08'],
+    ])
+    expect(parsed.igPosts[0]).toMatchObject({ title: '舊稿', status: 'editing', caption: '舊文案留低' })
+    expect(parsed.igAssets[0]).toMatchObject({ label: '花絮', url: 'https://example.com/a.jpg' })
+    const again = parseBackup(serializeBackup(parsed))
+    expect(again.characters.map((item) => [item.name, item.planYear])).toEqual([
+      ['甘雨', '2026'],
+      ['胡桃', ''],
+    ])
+    expect(again.igPosts[0]?.caption).toBe('舊文案留低')
+    expect(again.igAssets).toHaveLength(1)
+    expect(publishedInYear(again.igPosts, 2026)).toBe(0)
   })
 
   it('keeps IG posts with or without a character', () => {

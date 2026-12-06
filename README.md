@@ -7,8 +7,8 @@ Wong Sarina（香港）嘅個人角色工作室。用「微睡みの天使」低
 ## 功能
 
 1. **總覽儀表板**：年度 IG 目標（預設 80 篇，年份同目標可改）、Colour Con 到期卡（30 日內用 `#d2c296`，已過期用淡紅）、本月整毛優先、即將出角。
-2. **角色管理中心**：靈感池、籌備中、已出待出片、已完結。另有可搜尋嘅角色名單，按呢四個狀態分組，組內再按名稱同版本排列；撳名稱就打開該角色完整卡片。篩選 Female / Male、尚欠購物、尚欠手作/整毛、雙人合作 with frd。每張卡有角色名、作品、版本（私服 / 古風 / 性轉或自訂）、預計月份、場地、購物清單（服裝 / 假髮 / 鞋 / 襪 / 道具）、手作／整毛清單、出片清單（同一角色可以有多個造型，例如同行任務、y2k）、自動籌備完成度，以及連結嘅 IG 素材。出片清單只係角色卡上嘅核對，唔會計入年度 IG 目標，亦唔會自動改角色狀態。
-3. **IG 內容排程**：每則內容可以連結一個角色，亦可以揀「不連結角色」（例如合作相）。狀態係未拍攝、修圖剪輯中、📲 IG Draft、✅ 已發佈。類型標籤係 Pics、Reel、Dance、妝轉、仿拍、Vlog、CP、Day/Night。每張卡有 Caption 文案靈感。未連結角色而狀態為已發佈的帖，仍然計入年度出片目標。
+2. **角色管理中心**：靈感池、籌備中、已出待出片、已完結。上方可以按年份切換卡片同名單，亦有「全部」同「待定」。另有可搜尋嘅角色名單，按呢四個狀態分組，組內再按名稱同版本排列；撳名稱就打開該角色完整卡片。篩選 Female / Male、尚欠購物、尚欠手作/整毛、雙人合作 with frd。每張卡有角色名、作品、版本（私服 / 古風 / 性轉或自訂）、年份、預計月份、場地、購物清單（服裝 / 假髮 / 鞋 / 襪 / 道具）、手作／整毛清單、出片清單（同一角色可以有多個造型，例如同行任務、y2k）、自動籌備完成度。舊資料冇年份、但預計月份係 `2026-07` 呢種格式時，畫面用嗰一年做預設，唔會合併現有卡片。出片清單只係角色卡上嘅核對，唔會計入年度 IG 目標，亦唔會自動改角色狀態，亦唔會新增 post。
+3. **出 post 清單**：一則一則列出要出的 post。可以連結一個角色，亦可以揀「不連結角色」（例如合作相）。畫面狀態只有未發佈同 ✅ 已發佈。舊資料入面嘅未拍攝、修圖剪輯中、📲 IG Draft 都會顯示做未發佈，儲存值唔會自動改寫。類型標籤係 Pics、Reel、Dance、妝轉、仿拍、Vlog、CP、Day/Night。已發佈可以填發佈日期。未連結角色而狀態為已發佈的帖，仍然計入年度出片目標。Caption 同 IG 素材唔再出現喺畫面，但舊備份同資料庫入面嘅文案、素材仍然保留，匯入都接受。
 4. **美瞳與假髮管家**：美瞳顏色、佩戴週期、開封日，到期日自動係開封日加週期日數。每對可以貼多張訂購／產品相片，標記狀況（正常 / 護理液不足 / 已乾涸 / 已棄用），撳「已檢查」就由今日重新計 14 日。整毛清單按月排列。
 5. **提醒**：打開 App 就會見到 Colour Con 30 日內或已過期、7 日內出角、本月未完成整毛，以及超過 14 日未檢查嘅美瞳。設定可以逐項開關。iPhone / iPad 要加入主畫面並允許通知，背景推送先會喺未打開 App 時送到。
 6. **設定**：`SUPABASE_URL`、`SUPABASE_ANON_KEY`、提醒開關、通知權限同測試、匯出 JSON 備份、匯入 JSON 資料。刪除都要確認。
@@ -84,6 +84,7 @@ Migration 順序：
 1. `supabase/migrations/20261128180000_cosplay_control_studio.sql`
 2. `supabase/migrations/20261130040000_checklist_publish_items.sql`（只放寬 `checklist_items`，加入 `list_type = publish`）
 3. `supabase/migrations/20261201120000_lens_photos_and_reminders.sql`（美瞳相片、狀況、提醒設定、推送訂閱）
+4. `supabase/migrations/20261206120000_character_plan_year.sql`（角色卡年份 `plan_year`。未套用之前，雲端儲存角色會失敗；本機模式唔使。呢份 migration 唔會改寫現有列。）
 
 已經行過前面嘅專案，只需再行未行過嘅檔。唔好改寫舊檔。
 
@@ -118,7 +119,8 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 | `version` | text | 私服 / 古風 / 性轉或自訂 |
 | `gender` | text | `female` 或 `male` |
 | `status` | text | `wishlist` 靈感池、`preparing` 籌備中、`cosplayed` 已出待出片、`archived` 已完結 |
-| `expected_month` | text | `YYYY-MM`，可空 |
+| `expected_month` | text | `YYYY-MM`，可空。月份仍然獨立，唔會因為揀年份而清走 |
+| `plan_year` | text | 可空。`YYYY`（2000–2100）係卡片上揀嘅年份。`null` 代表未儲存：程式用 `expected_month` 嘅年份做預設，月份都空就顯示待定。空字串代表用家明確揀咗待定，即使月份已經有年份都唔會再推斷。要套用 `20261206120000_character_plan_year.sql` 之後，雲端先可以寫呢欄 |
 | `venue` | text | 場地 |
 | `is_collab` | boolean | 雙人合作 with frd |
 
@@ -151,19 +153,23 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 | --- | --- | --- |
 | `character_id` | uuid | 可空。刪角色時 set null，內容保留 |
 | `title` | text | 標題 |
-| `status` | text | `unshot` `editing` `draft` `published` |
+| `status` | text | 資料庫仍然係 `unshot` `editing` `draft` `published`。畫面只顯示未發佈／✅ 已發佈：`published` 先係已發佈，其餘三個都當未發佈。新 post 未發佈時寫 `unshot`。由已發佈改回未發佈亦寫 `unshot`。已有嘅 `editing` 同 `draft` 會原樣留低，直到用家自己改狀態 |
 | `content_types` | text[] | `pics` `reel` `dance` `makeup` `recreate` `vlog` `cp` `daynight` |
-| `caption` | text | 文案靈感 |
+| `caption` | text | 舊文案。畫面不再顯示，亦不再要求填寫。編輯 post 唔會清走呢欄 |
 | `published_on` | date | 計入年度目標嘅日期。狀態變成已發佈而又未填日時，程式用香港今日 |
 
-年度目標計 `status = published`，而且 `published_on`（冇就用 `created_at` 嘅香港日期）屬於所選年份。未儲存目標時畫面顯示 80，唔會自動插入一列。
+年度目標計 `status = published`，而且 `published_on`（冇就用 `created_at` 嘅香港日期）屬於所選年份。未發佈（包括舊嘅 `unshot`、`editing`、`draft`）唔計。未儲存目標時畫面顯示 80，唔會自動插入一列。出 post 清單同角色卡嘅出片清單冇連動。
+
+呢次簡化唔使改 `ig_posts` schema。
 
 ### `ig_assets`
+
+畫面已經唔再顯示 IG 素材，亦唔可以喺角色卡或出 post 清單新增。表同舊列保留。匯入舊備份仍然接受。刪除一則 post 時，連結住嗰則嘅素材紀錄仍然會一併刪除。
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
 | `character_id` | uuid | 刪角色時 set null |
-| `ig_post_id` | uuid | 刪內容時 cascade |
+| `ig_post_id` | uuid | 刪 post 時 cascade |
 | `label` | text | 備註 |
 | `url` | text | 外鏈或本機 data URL |
 | `storage_path` | text | Storage 路徑。`url` 同 `storage_path` 至少一個有值 |
@@ -258,7 +264,7 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 }
 ```
 
-欄位用 camelCase，同程式入面嘅型別一致。第 2 版可以有 `reminderPrefs` 同 `lensPhotos`。舊第 1 版冇呢啲欄都讀得，美瞳狀況會當 `ok`、未檢查。合併匯入以 `id` 為準，`updatedAt` 較新嘅覆蓋舊嘅。取代全部會先清走雲端上呢個使用者嘅列，再寫入檔案。沒有對應美瞳嘅相片會丟棄。
+欄位用 camelCase，同程式入面嘅型別一致。第 2 版可以有 `reminderPrefs` 同 `lensPhotos`。舊第 1 版冇呢啲欄都讀得，美瞳狀況會當 `ok`、未檢查。角色可以有 `planYear`。舊備份冇呢欄時，用 `expectedMonth` 嘅年份（例如 `2026-07` → `2026`）；月份都空就當待定。`planYear` 係空字串代表明確待定，唔會再由月份推斷。`igPosts.caption` 同 `igAssets` 仍然讀寫，畫面只係唔再顯示。合併匯入以 `id` 為準，`updatedAt` 較新嘅覆蓋舊嘅。取代全部會先清走雲端上呢個使用者嘅列，再寫入檔案。沒有對應美瞳嘅相片會丟棄。
 
 亦可以直接匯入角色陣列，方便一次過帶入現有清單。冇 UUID 嘅 id 會改寫成新 id，清單會跟住角色。
 
@@ -279,7 +285,7 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 ]
 ```
 
-英文鍵 `name`、`series`、`version`、`gender`、`status`、`expectedMonth`、`venue`、`isCollab`、`shopping`、`handmade` 同樣接受。未寫狀態時當作靈感池。
+英文鍵 `name`、`series`、`version`、`gender`、`status`、`expectedMonth`、`planYear`、`venue`、`isCollab`、`shopping`、`handmade` 同樣接受。中文鍵 `年份` 亦可以。未寫狀態時當作靈感池。未寫年份時，用預計月份嘅年份做預設。
 
 本機鍵名：
 
@@ -382,4 +388,4 @@ select cron.schedule(
 
 ## English
 
-Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, reminders, and Instagram planning. Opening the app shows Colour Con expiry, upcoming appearances, unfinished wig work, and a 14-day solution check. Background Web Push needs the PWA on the iOS Home Screen, notification permission, a logged-in Supabase session, VAPID secrets on the `send-reminders` Edge Function, and the daily `pg_cron` schedule documented above. Do not commit the VAPID private key or the service role key. Instagram posts can stay unlinked from a character and still count toward the yearly goal once published. The character page includes a searchable name directory, grouped by status, that opens the full card. Each character card has a 出片 checklist; checking those items does not change the yearly Instagram goal. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
+Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, reminders, and a simple Instagram post list. Opening the app shows Colour Con expiry, upcoming appearances, unfinished wig work, and a 14-day solution check. Background Web Push needs the PWA on the iOS Home Screen, notification permission, a logged-in Supabase session, VAPID secrets on the `send-reminders` Edge Function, and the daily `pg_cron` schedule documented above. Do not commit the VAPID private key or the service role key. The post list shows 未發佈 and ✅ 已發佈 only. Older `unshot`, `editing`, and `draft` rows appear as 未發佈 and still do not count toward the yearly goal. Posts can stay unlinked from a character and still count once published. Captions and IG asset controls are hidden; stored captions and `ig_assets` rows are kept and old backups still import. The character page includes a year switcher (including 待定), plus a searchable name directory, grouped by status, that opens the full card. A character with `expectedMonth` `2026-07` and no stored year defaults to 2026. Each character card has a 出片 checklist; checking those items does not create a post, change the yearly Instagram goal, or change the character status. Apply `20261206120000_character_plan_year.sql` before cloud saves of characters. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.

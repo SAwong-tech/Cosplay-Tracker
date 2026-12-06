@@ -13,6 +13,7 @@ import type {
 } from '../types'
 import { DEFAULT_REMINDER_PREFS } from './constants'
 import { CONTENT_TYPE_IDS } from './constants'
+import { isPlanYear, resolvePlanYear } from './domain'
 
 export type DbRow = Record<string, unknown>
 
@@ -70,6 +71,7 @@ export function characterFromDb(row: DbRow): Character {
         ? row.status
         : 'wishlist',
     expectedMonth: text(row, 'expected_month'),
+    planYear: resolvePlanYear(row.plan_year, text(row, 'expected_month')),
     venue: text(row, 'venue'),
     isCollab: row.is_collab === true,
     createdAt: text(row, 'created_at'),
@@ -87,6 +89,7 @@ export function characterToDb(row: Character, userId: string): DbRow {
     gender: row.gender,
     status: row.status,
     expected_month: nullable(row.expectedMonth),
+    plan_year: isPlanYear(row.planYear) ? row.planYear : '',
     venue: row.venue,
     is_collab: row.isCollab,
     created_at: row.createdAt,

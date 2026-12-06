@@ -28,6 +28,7 @@ import {
   countRecords,
   deleteInData,
   emptyData,
+  isPlanYear,
   upsertInData,
   type DataKey,
 } from '../lib/domain'
@@ -285,6 +286,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   async function saveCharacter(draft: CharacterDraft, existingId?: string) {
     const name = draft.name.trim()
     if (!name) throw new Error('請填寫角色名稱。')
+    const planYear = draft.planYear.trim()
+    if (planYear && !isPlanYear(planYear)) throw new Error('年份要係 2000 至 2100，或者揀待定。')
     const existing = existingId ? dataRef.current.characters.find((item) => item.id === existingId) : undefined
     const now = nowIso()
     const row: Character = {
@@ -295,6 +298,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       gender: draft.gender,
       status: draft.status,
       expectedMonth: draft.expectedMonth,
+      planYear,
       venue: draft.venue.trim(),
       isCollab: draft.isCollab,
       createdAt: existing?.createdAt ?? now,
@@ -337,7 +341,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   async function savePost(draft: PostDraft, existing?: IgPost) {
     const title = draft.title.trim()
-    if (!title) throw new Error('請填寫內容標題。')
+    if (!title) throw new Error('請填寫 post 標題。')
     const now = nowIso()
     let publishedOn = draft.publishedOn
     if (draft.status === 'published' && !publishedOn) publishedOn = hkDate()
@@ -347,7 +351,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       title,
       status: draft.status,
       contentTypes: draft.contentTypes,
-      caption: draft.caption,
+      caption: existing?.caption ?? draft.caption,
       publishedOn,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,

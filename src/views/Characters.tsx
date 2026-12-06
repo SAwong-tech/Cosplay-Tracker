@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterStatus, Gender } from '../types'
 import { CHARACTER_STATUSES } from '../lib/constants'
-import { characterLabel, directoryCharacters, matchesCharacterFilters } from '../lib/domain'
+import { hkYear } from '../lib/dates'
+import { characterLabel, directoryCharacters, listedPlanYears, matchesCharacterFilters, matchesPlanYear } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { CharacterCard, CharacterForm } from '../components/CharacterCard'
 import { EmptyState } from '../components/ui'
@@ -16,12 +17,15 @@ export function Characters() {
   const [collabOnly, setCollabOnly] = useState(false)
   const [creating, setCreating] = useState(false)
   const [openedId, setOpenedId] = useState<string | null>(null)
+  const [year, setYear] = useState<'all' | 'unset' | string>('all')
 
   const filters = { genders, missingShopping, missingHandmade, collabOnly }
-  const visible = data.characters
+  const inYear = data.characters.filter((character) => matchesPlanYear(character, year))
+  const visible = inYear
     .filter((character) => character.status === status && matchesCharacterFilters(character, data.checklistItems, filters))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.name.localeCompare(right.name, 'zh-Hant'))
   const opened = data.characters.find((character) => character.id === openedId) ?? null
+  const yearLabel = year === 'all' ? '全部年份' : year === 'unset' ? '待定' : year
 
   function toggleGender(gender: Gender) {
     setGenders((current) => (current.includes(gender) ? current.filter((item) => item !== gender) : [...current, gender]))
@@ -29,10 +33,11 @@ export function Characters() {
 
   return (
     <>
-      <PageIntro title="角色管理中心" lede="由靈感到完結。名單可以一次搜尋全部角色；點名稱打開完整卡片。每張卡片收着版本、場地、購物、手作整毛、出片清單，以及 IG 素材。" />
+      <PageIntro title="角色管理中心" lede="由靈感到完結。可以按年份睇卡片和名單，未揀年份的留在待定。點名稱打開完整卡片。每張卡片有年份、版本、場地、購物、手作整毛同出片清單。" />
+      <YearSwitch year={year} onYear={setYear} characters={data.characters} />
       <div className="segment" role="tablist" aria-label="角色狀態">
         {CHARACTER_STATUSES.map((item) => {
-          const count = data.characters.filter((character) => character.status === item.id).length
+          const count = inYear.filter((character) => character.status === item.id).length
           return (
             <button
               key={item.id}
@@ -69,11 +74,19 @@ export function Characters() {
           新增角色
         </button>
       </div>
-      {data.characters.length > 0 ? <CharacterDirectory characters={data.characters} onOpen={setOpenedId} /> : null}
+      {data.characters.length > 0 ? <CharacterDirectory characters={inYear} yearLabel={yearLabel} onOpen={setOpenedId} /> : null}
       {visible.length === 0 ? (
         <EmptyState
           title="這格還是空白的"
-          body={data.characters.length === 0 ? '先建立第一個角色，清單和進度會留在卡片上。' : '沒有符合篩選的角色。可以改狀態或清走篩選。'}
+          body={
+            data.characters.length === 0
+              ? '先建立第一個角色，清單和進度會留在卡片上。'
+              : year === 'unset'
+                ? '沒有待定年份的角色。可以改去全部，或在卡片上揀回待定。'
+                : year !== 'all'
+                  ? '這一年未有符合的角色。可以改年份或清走篩選。'
+                  : '沒有符合篩選的角色。可以改狀態或清走篩選。'
+          }
         />
       ) : (
         <div className="card-grid">
@@ -85,7 +98,8 @@ export function Characters() {
       {creating ? (
         <CharacterForm
           title="新增角色"
-          initial={{ name: '', series: '', version: '', gender: 'female', status, expectedMonth: '', venue: '', isCollab: false }}
+          trackMonthYear
+          initial={{ name: '', series: '', version: '', gender: 'female', status, expectedMonth: '', planYear: String(hkYear()), venue: '', isCollab: false }}
           onClose={() => setCreating(false)}
           onSubmit={async (draft) => {
             await saveCharacter(draft)
@@ -102,12 +116,48 @@ function statusLabel(status: CharacterStatus): string {
   return CHARACTER_STATUSES.find((item) => item.id === status)?.label ?? status
 }
 
-function CharacterDirectory({ characters, onOpen }: { characters: Character[]; onOpen: (id: string) => void }) {
+function YearSwitch({
+  year,
+  onYear,
+  characters,
+}: {
+  year: 'all' | 'unset' | string
+  onYear: (year: 'all' | 'unset' | string) => void
+  characters: Character[]
+}) {
+  const years = listedPlanYears(characters, hkYear())
+  const unset = characters.filter((character) => character.planYear === '').length
+  return (
+    <div className="pill-row" role="tablist" aria-label="角色年份" style={{ marginBottom: 14 }}>
+      <button className={year === 'all' ? 'pill on' : 'pill'} type="button" role="tab" aria-selected={year === 'all'} onClick={() => onYear('all')}>
+        全部 {characters.length}
+      </button>
+      {years.map((item) => (
+        <button key={item} className={year === item ? 'pill on' : 'pill'} type="button" role="tab" aria-selected={year === item} onClick={() => onYear(item)}>
+          {item} {characters.filter((character) => character.planYear === item).length}
+        </button>
+      ))}
+      <button className={year === 'unset' ? 'pill on' : 'pill'} type="button" role="tab" aria-selected={year === 'unset'} onClick={() => onYear('unset')}>
+        待定 {unset}
+      </button>
+    </div>
+  )
+}
+
+function CharacterDirectory({
+  characters,
+  yearLabel,
+  onOpen,
+}: {
+  characters: Character[]
+  yearLabel: string
+  onOpen: (id: string) => void
+}) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLocaleLowerCase('zh-Hant')
   const listed = directoryCharacters(characters).filter((character) => {
     if (!needle) return true
-    const haystack = `${character.name} ${character.version} ${statusLabel(character.status)}`.toLocaleLowerCase('zh-Hant')
+    const haystack = `${character.name} ${character.version} ${statusLabel(character.status)} ${character.planYear || '待定'}`.toLocaleLowerCase('zh-Hant')
     return haystack.includes(needle)
   })
   const groups = CHARACTER_STATUSES.map((status) => ({
@@ -118,7 +168,7 @@ function CharacterDirectory({ characters, onOpen }: { characters: Character[]; o
   return (
     <section className="directory" aria-label="角色名單">
       <h2 className="directory-title">角色名單</h2>
-      <p className="muted directory-lede">全部 {characters.length} 個角色，依狀態排列。點名稱打開卡片。</p>
+      <p className="muted directory-lede">{yearLabel} · {characters.length} 個角色，依狀態排列。點名稱打開卡片。</p>
       <label className="field">
         <span>搜尋名稱或版本</span>
         <input
@@ -141,6 +191,7 @@ function CharacterDirectory({ characters, onOpen }: { characters: Character[]; o
                   <li key={character.id}>
                     <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
                       <span className="directory-name">{characterLabel(character)}</span>
+                      <span className="tag">{character.planYear || '待定'}</span>
                       <span className="tag">{group.label}</span>
                     </button>
                   </li>

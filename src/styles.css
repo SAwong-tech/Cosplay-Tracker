@@ -253,6 +253,15 @@ textarea { min-height: 96px; resize: vertical; }
   padding: 8px;
 }
 .inline-label:focus { background: white; }
+.title-input {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 600;
+  padding-left: 0;
+}
 
 .tag {
   display: inline-flex;
@@ -393,6 +402,7 @@ textarea { min-height: 96px; resize: vertical; }
 }
 .directory-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;

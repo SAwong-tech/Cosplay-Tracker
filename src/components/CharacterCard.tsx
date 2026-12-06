@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
-import type { Character, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
+import type { Character, CharacterDraft, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
 import { HANDMADE_CATEGORIES, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
-import { hkMonth } from '../lib/dates'
-import { prepChecklist, prepPercent } from '../lib/domain'
-import { AssetList } from './AssetList'
+import { hkMonth, hkYear } from '../lib/dates'
+import { monthYear, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
 import { messageOf, ProgressBar, useConfirm } from './ui'
 
 const STATUS_LABEL: Record<CharacterStatus, string> = {
@@ -38,6 +37,7 @@ export function CharacterCard({ character }: { character: Character }) {
         <span className="tag">{STATUS_LABEL[character.status]}</span>
       </div>
       <div className="meta">
+        <span className="tag">{character.planYear || '待定'}</span>
         {character.version ? <span className="tag">{character.version}</span> : <span className="tag">未填版本</span>}
         <span className="tag">{character.gender === 'female' ? 'Female' : 'Male'}</span>
         <span className="tag">{character.expectedMonth || '未定期份'}</span>
@@ -69,10 +69,6 @@ export function CharacterCard({ character }: { character: Character }) {
         onSave={saveChecklistItem}
         onDelete={(id) => ask('刪除清單項目？', '此項目會從角色卡片移除，唔會改年度出片目標。', () => deleteChecklistItem(id))}
       />
-      <details className="list-block" open>
-        <summary>IG 素材</summary>
-        <AssetList characterId={character.id} igPostId={null} match="character" />
-      </details>
       <div className="row-actions" style={{ marginTop: 12 }}>
         <EditCharacter character={character} />
         <button
@@ -81,7 +77,7 @@ export function CharacterCard({ character }: { character: Character }) {
           onClick={() =>
             ask(
               '刪除角色？',
-              '會一併刪除購物、手作／整毛同出片清單。已連結的 IG 內容和出角會保留，但不再綁定此角色。',
+              '會一併刪除購物、手作／整毛同出片清單。已連結的 post 和出角會保留，但不再綁定此角色。',
               () => deleteCharacter(character.id),
             )
           }
@@ -271,35 +267,34 @@ function EditCharacter({ character }: { character: Character }) {
 export function CharacterForm({
   title,
   initial,
+  trackMonthYear = false,
   onClose,
   onSubmit,
 }: {
   title: string
-  initial: {
-    name: string
-    series: string
-    version: string
-    gender: Character['gender']
-    status: CharacterStatus
-    expectedMonth: string
-    venue: string
-    isCollab: boolean
-  }
+  initial: CharacterDraft
+  trackMonthYear?: boolean
   onClose: () => void
-  onSubmit: (draft: {
-    name: string
-    series: string
-    version: string
-    gender: Character['gender']
-    status: CharacterStatus
-    expectedMonth: string
-    venue: string
-    isCollab: boolean
-  }) => Promise<void>
+  onSubmit: (draft: CharacterDraft) => Promise<void>
 }) {
   const [draft, setDraft] = useState(initial)
+  const [yearTouched, setYearTouched] = useState(!trackMonthYear)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const todayYear = hkYear()
+
+  function changeMonth(expectedMonth: string) {
+    setDraft((current) => {
+      const previous = monthYear(current.expectedMonth)
+      const next = monthYear(expectedMonth)
+      const follow = trackMonthYear ? !yearTouched : current.planYear !== '' && current.planYear === previous
+      return {
+        ...current,
+        expectedMonth,
+        planYear: follow && next ? next : current.planYear,
+      }
+    })
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -356,8 +351,25 @@ export function CharacterForm({
           </select>
         </label>
         <label className="field">
+          <span>年份</span>
+          <select
+            value={draft.planYear}
+            onChange={(event) => {
+              setYearTouched(true)
+              setDraft({ ...draft, planYear: event.target.value })
+            }}
+          >
+            <option value="">待定</option>
+            {planYearChoices(draft.planYear, todayYear).map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
           <span>預計月份</span>
-          <input type="month" value={draft.expectedMonth} onChange={(event) => setDraft({ ...draft, expectedMonth: event.target.value })} />
+          <input type="month" value={draft.expectedMonth} onChange={(event) => changeMonth(event.target.value)} />
         </label>
         <label className="field">
           <span>場地</span>

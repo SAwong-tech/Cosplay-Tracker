@@ -1,4 +1,4 @@
-import type { CharacterStatus, ContentType, IgStatus, LensCondition, ShoppingCategory } from '../types'
+import type { CharacterStatus, ContentType, LensCondition, ShoppingCategory } from '../types'
 
 export const STORAGE_BUCKET = 'ig-assets'
 export const LENS_BUCKET = 'lens-photos'
@@ -11,7 +11,7 @@ export const DEFAULT_IG_TARGET = 80
 export const TABS = [
   { id: 'dashboard', short: '總覽', label: '總覽儀表板' },
   { id: 'characters', short: '角色', label: '角色管理中心' },
-  { id: 'ig', short: 'IG', label: 'IG 內容排程' },
+  { id: 'ig', short: 'IG', label: '出 post 清單' },
   { id: 'gear', short: '管家', label: '美瞳與假髮管家' },
 ] as const
 
@@ -48,11 +48,9 @@ export const PRIORITIES = [
   { id: 3, label: '低' },
 ]
 
-export const IG_STATUSES: { id: IgStatus; label: string }[] = [
-  { id: 'unshot', label: '未拍攝' },
-  { id: 'editing', label: '修圖剪輯中' },
-  { id: 'draft', label: '📲 IG Draft' },
-  { id: 'published', label: '✅ 已發佈' },
+export const POST_LIST_STATES = [
+  { id: 'unpublished' as const, label: '未發佈' },
+  { id: 'published' as const, label: '✅ 已發佈' },
 ]
 
 export const CONTENT_TYPES: { id: ContentType; label: string }[] = [
