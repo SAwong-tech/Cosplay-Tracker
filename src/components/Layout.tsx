@@ -6,7 +6,7 @@ import { Feather, IconCharacters, IconGear, IconIg, IconOverview, Swatches } fro
 const NAV: { id: Exclude<TabId, 'settings'>; short: string; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', short: '總覽', label: '總覽儀表板', icon: <IconOverview /> },
   { id: 'characters', short: '角色', label: '角色管理中心', icon: <IconCharacters /> },
-  { id: 'ig', short: 'IG', label: 'IG 內容排程', icon: <IconIg /> },
+  { id: 'ig', short: 'IG', label: '出 post 清單', icon: <IconIg /> },
   { id: 'gear', short: '管家', label: '美瞳與假髮管家', icon: <IconGear /> },
 ]
 

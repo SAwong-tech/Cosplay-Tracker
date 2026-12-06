@@ -6,6 +6,7 @@ import type {
   Goal,
   IgAsset,
   IgPost,
+  IgStatus,
   Lens,
   LensPhoto,
 } from '../types'
@@ -76,6 +77,99 @@ export function publishedInYear(posts: IgPost[], year: number): number {
     const day = post.publishedOn || hkDate(new Date(post.createdAt))
     return day.startsWith(`${year}-`)
   }).length
+}
+
+export function isPublishedPost(post: Pick<IgPost, 'status'>): boolean {
+  return post.status === 'published'
+}
+
+export function matchesPostList(post: Pick<IgPost, 'status'>, filter: 'all' | 'unpublished' | 'published'): boolean {
+  if (filter === 'all') return true
+  const published = isPublishedPost(post)
+  return filter === 'published' ? published : !published
+}
+
+export function statusForListState(next: 'unpublished' | 'published', current: IgStatus): IgStatus {
+  if (next === 'published') return 'published'
+  return current === 'published' ? 'unshot' : current
+}
+
+export function isPlanYear(value: string): boolean {
+  return /^(?:200\d|20[1-9]\d|2100)$/.test(value)
+}
+
+export function monthYear(expectedMonth: string): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(expectedMonth)
+  if (!match || !isPlanYear(match[1])) return ''
+  return match[1]
+}
+
+export function planMonth(expectedMonth: string): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(expectedMonth)
+  return match ? match[2] : ''
+}
+
+export function planWhenLabel(character: Pick<Character, 'planYear' | 'expectedMonth'>): string {
+  const year = character.planYear || monthYear(character.expectedMonth)
+  const month = planMonth(character.expectedMonth)
+  if (year && month) return `${year}年${Number(month)}月`
+  if (year) return `${year}年 · 未定期份`
+  return '待定'
+}
+
+export function compareCharactersByPlan(
+  left: Pick<Character, 'planYear' | 'expectedMonth' | 'name' | 'version'>,
+  right: Pick<Character, 'planYear' | 'expectedMonth' | 'name' | 'version'>,
+): number {
+  const leftRank = planTimeRank(left)
+  const rightRank = planTimeRank(right)
+  const leftDated = leftRank !== null
+  const rightDated = rightRank !== null
+  if (leftDated !== rightDated) return leftDated ? -1 : 1
+  if (leftRank !== null && rightRank !== null && leftRank !== rightRank) return rightRank - leftRank
+  return characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant')
+}
+
+function planTimeRank(character: Pick<Character, 'planYear' | 'expectedMonth'>): number | null {
+  if (!isPlanYear(character.planYear)) return null
+  const month = planMonth(character.expectedMonth)
+  return Number(character.planYear) * 100 + (month ? Number(month) : 0)
+}
+
+export function resolvePlanYear(stored: unknown, expectedMonth: string): string {
+  if (stored === undefined || stored === null) return monthYear(expectedMonth)
+  if (typeof stored === 'number' && Number.isInteger(stored)) {
+    const value = String(stored)
+    return isPlanYear(value) ? value : monthYear(expectedMonth)
+  }
+  const value = typeof stored === 'string' ? stored.trim() : ''
+  if (isPlanYear(value)) return value
+  if (value === '' || value === '待定' || value === '未定') return ''
+  return monthYear(expectedMonth)
+}
+
+export function matchesPlanYear(character: Pick<Character, 'planYear'>, year: 'all' | 'unset' | string): boolean {
+  if (year === 'all') return true
+  if (year === 'unset') return character.planYear === ''
+  return character.planYear === year
+}
+
+export function listedPlanYears(characters: Pick<Character, 'planYear'>[], todayYear: number): string[] {
+  const years = new Set<string>()
+  if (todayYear >= 2000 && todayYear <= 2100) years.add(String(todayYear))
+  for (const character of characters) {
+    if (isPlanYear(character.planYear)) years.add(character.planYear)
+  }
+  return [...years].sort()
+}
+
+export function planYearChoices(selected: string, todayYear: number): string[] {
+  const years = new Set<string>()
+  const start = Math.max(2000, todayYear - 1)
+  const end = Math.min(2100, todayYear + 4)
+  for (let year = start; year <= end; year += 1) years.add(String(year))
+  if (isPlanYear(selected)) years.add(selected)
+  return [...years].sort()
 }
 
 export function goalForYear(goals: Goal[], year: number): { year: number; igTarget: number; id: string | null } {
@@ -171,7 +265,7 @@ export function directoryCharacters(characters: Character[]): Character[] {
   return characters.slice().sort((left, right) => {
     const byStatus = statusRank(left.status) - statusRank(right.status)
     if (byStatus !== 0) return byStatus
-    return characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant')
+    return compareCharactersByPlan(left, right)
   })
 }
 

@@ -3,14 +3,19 @@ import { hkDate, addDays, diffDays, expiryState, lensExpiry } from './dates'
 import {
   characterLabel,
   characterName,
+  compareCharactersByPlan,
   directoryCharacters,
   emptyData,
   goalForYear,
   matchesCharacterFilters,
   prepChecklist,
   prepPercent,
+  matchesPlanYear,
+  matchesPostList,
   publishedInYear,
+  resolvePlanYear,
   sortedCharacters,
+  statusForListState,
   withoutCharacter,
 } from './domain'
 import { createId, isUuid } from './id'
@@ -28,6 +33,7 @@ function character(partial: Partial<Character> = {}): Character {
     status: 'preparing',
     expectedMonth: '2026-12',
     venue: 'C3',
+    planYear: '2026',
     isCollab: false,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -106,10 +112,22 @@ describe('prep, filters, and the yearly IG goal', () => {
     const posts: IgPost[] = [
       post({ status: 'published', publishedOn: '2026-01-02' }),
       post({ status: 'draft', publishedOn: '2026-02-02' }),
+      post({ status: 'unshot', publishedOn: '2026-03-03' }),
+      post({ status: 'editing', publishedOn: '2026-04-04' }),
       post({ status: 'published', publishedOn: '', createdAt: '2026-11-28T16:30:00.000Z' }),
       post({ status: 'published', publishedOn: '2025-12-31' }),
     ]
     expect(publishedInYear(posts, 2026)).toBe(2)
+    expect(matchesPostList({ status: 'editing' }, 'unpublished')).toBe(true)
+    expect(matchesPostList({ status: 'draft' }, 'unpublished')).toBe(true)
+    expect(matchesPostList({ status: 'unshot' }, 'unpublished')).toBe(true)
+    expect(matchesPostList({ status: 'published' }, 'published')).toBe(true)
+    expect(matchesPostList({ status: 'draft' }, 'published')).toBe(false)
+    expect(statusForListState('unpublished', 'editing')).toBe('editing')
+    expect(statusForListState('unpublished', 'draft')).toBe('draft')
+    expect(statusForListState('unpublished', 'unshot')).toBe('unshot')
+    expect(statusForListState('unpublished', 'published')).toBe('unshot')
+    expect(statusForListState('published', 'editing')).toBe('published')
     expect(goalForYear([], 2026)).toEqual({ year: 2026, igTarget: 80, id: null })
   })
 
@@ -205,6 +223,50 @@ describe('prep, filters, and the yearly IG goal', () => {
     rows[2]!.done = true
     expect(prepPercent(prepChecklist(rows))).toBe(0)
     expect(publishedInYear(posts, 2026)).toBe(1)
+  })
+
+  it('sorts character cards by newest year and month, then name and version', () => {
+    const december = character({ id: '22222222-2222-7222-8222-222222222222', name: '刻晴', planYear: '2026', expectedMonth: '2026-12' })
+    const march = character({ id: '33333333-3333-7333-8333-333333333333', name: '甘雨', planYear: '2026', expectedMonth: '2026-03' })
+    const yearOnly = character({ id: '44444444-4444-7444-8444-444444444444', name: '胡桃', planYear: '2026', expectedMonth: '' })
+    const older = character({ id: '55555555-5555-7555-8555-555555555555', name: '雷電將軍', planYear: '2025', expectedMonth: '2025-12' })
+    const undecided = character({ id: '66666666-6666-7666-8666-666666666666', name: '申鶴', planYear: '', expectedMonth: '' })
+    const antique = character({ id: '77777777-7777-7777-8777-777777777777', name: '夏以畫', version: '古風', planYear: '2026', expectedMonth: '2026-12' })
+    const plain = character({ id: '88888888-8888-7888-8888-888888888888', name: '夏以畫', version: '', planYear: '2026', expectedMonth: '2026-12' })
+    const sorted = [march, undecided, older, yearOnly, antique, december, plain].sort(compareCharactersByPlan)
+    expect(sorted.map((item) => `${item.planYear || '待定'}:${item.expectedMonth || ''}`)).toEqual([
+      '2026:2026-12',
+      '2026:2026-12',
+      '2026:2026-12',
+      '2026:2026-03',
+      '2026:',
+      '2025:2025-12',
+      '待定:',
+    ])
+    expect(sorted.filter((item) => item.expectedMonth === '2026-12').map(characterLabel)).toEqual(
+      [plain, december, antique].map(characterLabel).sort((left, right) => left.localeCompare(right, 'zh-Hant')),
+    )
+    expect(sorted.at(-1)?.name).toBe('申鶴')
+    expect(compareCharactersByPlan(plain, antique)).toBeLessThan(0)
+  })
+
+  it('defaults a character year from the month and keeps an explicit 待定', () => {
+    expect(resolvePlanYear(undefined, '2026-07')).toBe('2026')
+    expect(resolvePlanYear(null, '2026-07')).toBe('2026')
+    expect(resolvePlanYear(undefined, '')).toBe('')
+    expect(resolvePlanYear('', '2026-07')).toBe('')
+    expect(resolvePlanYear('待定', '2026-07')).toBe('')
+    expect(resolvePlanYear('2028', '2026-07')).toBe('2028')
+    expect(resolvePlanYear(2027, '2026-07')).toBe('2027')
+    const dated = character({ expectedMonth: '2026-07', planYear: '2026' })
+    const open = character({ expectedMonth: '', planYear: '' })
+    const later = character({ planYear: '2028' })
+    expect(matchesPlanYear(dated, '2026')).toBe(true)
+    expect(matchesPlanYear(dated, 'unset')).toBe(false)
+    expect(matchesPlanYear(open, 'unset')).toBe(true)
+    expect(matchesPlanYear(open, 'all')).toBe(true)
+    expect(matchesPlanYear(later, '2026')).toBe(false)
+    expect(matchesPlanYear(later, '2028')).toBe(true)
   })
 
   it('unlinks IG posts when a character is deleted and removes that character lists', () => {

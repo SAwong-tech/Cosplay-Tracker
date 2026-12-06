@@ -1,59 +1,121 @@
 import { useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
-import type { ContentType, IgPost, IgStatus } from '../types'
-import { CONTENT_TYPES, IG_STATUSES, contentLabel } from '../lib/constants'
+import type { ContentType, IgPost } from '../types'
+import { CONTENT_TYPES, contentLabel } from '../lib/constants'
 import { hkDate } from '../lib/dates'
-import { characterLabel, characterName, sortedCharacters } from '../lib/domain'
-import { AssetList } from '../components/AssetList'
+import { characterLabel, isPublishedPost, matchesPostList, sortedCharacters, statusForListState } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { EmptyState, Field, Modal, messageOf, useConfirm } from '../components/ui'
 
+type ListFilter = 'all' | 'unpublished' | 'published'
+
 export function IgStudio() {
-  const { data } = useStudio()
-  const [filter, setFilter] = useState<IgStatus | 'all'>('all')
+  const { data, savePost } = useStudio()
+  const [filter, setFilter] = useState<ListFilter>('all')
   const [creating, setCreating] = useState(false)
+  const [openedId, setOpenedId] = useState<string | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
   const posts = data.igPosts
-    .filter((post) => filter === 'all' || post.status === filter)
+    .filter((post) => matchesPostList(post, filter))
     .slice()
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  const unpublished = data.igPosts.filter((post) => !isPublishedPost(post)).length
+  const published = data.igPosts.filter((post) => isPublishedPost(post)).length
+  const opened = data.igPosts.find((post) => post.id === openedId) ?? null
+
+  async function setPosted(post: IgPost, nextPublished: boolean) {
+    const status = statusForListState(nextPublished ? 'published' : 'unpublished', post.status)
+    if (status === post.status) return
+    setListError(null)
+    try {
+      await savePost(
+        {
+          characterId: post.characterId,
+          title: post.title,
+          status,
+          contentTypes: post.contentTypes,
+          caption: post.caption,
+          publishedOn: post.publishedOn,
+        },
+        post,
+      )
+    } catch (caught) {
+      setListError(messageOf(caught))
+    }
+  }
 
   return (
     <>
-      <PageIntro title="IG 內容排程" lede="每則內容可以連結自己的角色，也可以不連結，用來放合作相。由未拍攝走到已發佈，文案靈感寫在卡片上。" />
-      <div className="pill-row" style={{ marginBottom: 14 }}>
-        <button className={filter === 'all' ? 'pill on' : 'pill'} type="button" onClick={() => setFilter('all')}>
+      <PageIntro title="出 post 清單" lede="每一行只顯示標題。綠色剔表示已經出 post，灰色表示未出。撳一行先睇角色同類型。" />
+      <div className="pill-row" style={{ marginBottom: 14 }} role="tablist" aria-label="出 post 狀態">
+        <button className={filter === 'all' ? 'pill on' : 'pill'} type="button" role="tab" aria-selected={filter === 'all'} onClick={() => setFilter('all')}>
           全部 {data.igPosts.length}
         </button>
-        {IG_STATUSES.map((status) => (
-          <button key={status.id} className={filter === status.id ? 'pill on' : 'pill'} type="button" onClick={() => setFilter(status.id)}>
-            {status.label} {data.igPosts.filter((post) => post.status === status.id).length}
-          </button>
-        ))}
+        <button className={filter === 'unpublished' ? 'pill on' : 'pill'} type="button" role="tab" aria-selected={filter === 'unpublished'} onClick={() => setFilter('unpublished')}>
+          未出 {unpublished}
+        </button>
+        <button className={filter === 'published' ? 'pill on' : 'pill'} type="button" role="tab" aria-selected={filter === 'published'} onClick={() => setFilter('published')}>
+          已出 {published}
+        </button>
       </div>
       <div className="row-actions" style={{ marginBottom: 14 }}>
         <button className="btn primary" type="button" onClick={() => setCreating(true)}>
-          新增內容
+          新增 post
         </button>
       </div>
+      {listError ? <p className="form-error">{listError}</p> : null}
       {posts.length === 0 ? (
-        <EmptyState title="這個狀態未有內容" body="新增一則，或改看其他狀態。" />
+        <EmptyState title="這張清單未有 post" body={filter === 'all' ? '新增一則，就會留在這裡。' : '改看其他狀態，或新增一則。'} />
       ) : (
-        <div className="card-grid">
+        <ul className="post-list">
           {posts.map((post) => (
-            <IgCard key={post.id} post={post} />
+            <PostRow key={post.id} post={post} onOpen={() => setOpenedId(post.id)} onToggle={(next) => void setPosted(post, next)} />
           ))}
-        </div>
+        </ul>
       )}
       {creating ? <PostForm onClose={() => setCreating(false)} /> : null}
+      {opened ? <PostDetail post={opened} onClose={() => setOpenedId(null)} onToggle={(next) => void setPosted(opened, next)} /> : null}
     </>
   )
 }
 
-function IgCard({ post }: { post: IgPost }) {
+function PostRow({ post, onOpen, onToggle }: { post: IgPost; onOpen: () => void; onToggle: (published: boolean) => void }) {
+  const published = isPublishedPost(post)
+  return (
+    <li className="post-row">
+      <button
+        className={published ? 'post-tick done' : 'post-tick'}
+        type="button"
+        aria-pressed={published}
+        aria-label={published ? `標成未出 ${post.title}` : `標成已出 ${post.title}`}
+        onClick={() => onToggle(!published)}
+      >
+        <TickIcon />
+      </button>
+      <button className="post-open" type="button" onClick={onOpen}>
+        {post.title}
+      </button>
+    </li>
+  )
+}
+
+function TickIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 12.5 9.2 17 19 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function characterOption(character: { name: string; version: string; planYear: string }): string {
+  return `${characterLabel(character)} · ${character.planYear || '待定'}`
+}
+
+function PostDetail({ post, onClose, onToggle }: { post: IgPost; onClose: () => void; onToggle: (published: boolean) => void }) {
   const { data, savePost, deletePost } = useStudio()
   const { ask, dialog } = useConfirm()
-  const [caption, setCaption] = useState(post.caption)
   const [error, setError] = useState<string | null>(null)
+  const published = isPublishedPost(post)
 
   async function patch(partial: Partial<IgPost>) {
     setError(null)
@@ -64,7 +126,7 @@ function IgCard({ post }: { post: IgPost }) {
           title: partial.title ?? post.title,
           status: partial.status ?? post.status,
           contentTypes: partial.contentTypes ?? post.contentTypes,
-          caption: partial.caption ?? post.caption,
+          caption: post.caption,
           publishedOn: partial.publishedOn ?? post.publishedOn,
         },
         post,
@@ -82,81 +144,107 @@ function IgCard({ post }: { post: IgPost }) {
   }
 
   return (
-    <article className="card stack">
-      <div className="split">
-        <h3>{post.title}</h3>
-        <span className="tag">{IG_STATUSES.find((item) => item.id === post.status)?.label}</span>
+    <Modal title="post 詳情" onClose={onClose}>
+      {error ? <p className="form-error">{error}</p> : null}
+      <Field label="標題">
+        <input
+          aria-label="post 標題"
+          defaultValue={post.title}
+          key={`${post.id}-${post.title}-${post.updatedAt}`}
+          onBlur={(event) => {
+            const next = event.target.value.trim()
+            if (!next || next === post.title) {
+              event.target.value = post.title
+              return
+            }
+            void patch({ title: next })
+          }}
+        />
+      </Field>
+      <div className="post-row" style={{ marginBottom: 12 }}>
+        <button
+          className={published ? 'post-tick done' : 'post-tick'}
+          type="button"
+          aria-pressed={published}
+          aria-label={published ? '標成未出' : '標成已出'}
+          onClick={() => onToggle(!published)}
+        >
+          <TickIcon />
+        </button>
+        <p className="muted" style={{ margin: 0 }}>{published ? '已出 post' : '未出 post'}</p>
       </div>
-      <p className="muted">{characterName(data.characters, post.characterId)}</p>
-      <label className="field">
-        <span>角色</span>
+      <Field label="角色（可留空）">
         <select
+          aria-label="連結角色"
           value={post.characterId ?? ''}
           onChange={(event) => void patch({ characterId: event.target.value || null })}
         >
           <option value="">不連結角色</option>
           {sortedCharacters(data.characters).map((character) => (
             <option key={character.id} value={character.id}>
-              {characterLabel(character)}
+              {characterOption(character)}
             </option>
           ))}
         </select>
-      </label>
-      <div className="pill-row">
-        {IG_STATUSES.map((status) => (
-          <button key={status.id} className={post.status === status.id ? 'pill on' : 'pill'} type="button" onClick={() => void patch({ status: status.id })}>
-            {status.label}
-          </button>
-        ))}
-      </div>
-      <div className="pill-row">
+      </Field>
+      <div className="pill-row" style={{ marginBottom: 12 }} role="group" aria-label="內容類型">
         {CONTENT_TYPES.map((type) => (
-          <button key={type.id} className={post.contentTypes.includes(type.id) ? 'pill on' : 'pill'} type="button" aria-pressed={post.contentTypes.includes(type.id)} onClick={() => toggleType(type.id)}>
+          <button
+            key={type.id}
+            className={post.contentTypes.includes(type.id) ? 'pill on' : 'pill'}
+            type="button"
+            aria-pressed={post.contentTypes.includes(type.id)}
+            onClick={() => toggleType(type.id)}
+          >
             {type.label}
           </button>
         ))}
       </div>
       {post.contentTypes.length > 0 ? <p className="muted">{post.contentTypes.map(contentLabel).join(' · ')}</p> : null}
-      <label className="field">
-        <span>Caption 文案靈感</span>
-        <textarea
-          value={caption}
-          onChange={(event) => setCaption(event.target.value)}
-          onBlur={() => {
-            if (caption !== post.caption) void patch({ caption })
-          }}
-        />
-      </label>
-      {post.status === 'published' ? (
-        <label className="field">
-          <span>發佈日期</span>
+      {published ? (
+        <Field label="發佈日期">
           <input type="date" value={post.publishedOn || hkDate()} onChange={(event) => void patch({ publishedOn: event.target.value })} />
-        </label>
+        </Field>
       ) : null}
-      <AssetList characterId={post.characterId} igPostId={post.id} match="post" />
-      {error ? <p className="form-error">{error}</p> : null}
-      <button className="btn danger" type="button" onClick={() => ask('刪除 IG 內容？', '會一併刪除此內容的圖片素材。', () => deletePost(post.id))}>
-        刪除
-      </button>
+      <div className="row-actions">
+        <button className="btn quiet" type="button" onClick={onClose}>
+          關閉
+        </button>
+        <button
+          className="btn danger"
+          type="button"
+          onClick={() =>
+            ask('刪除這則 post？', '會從出 post 清單移除。連結住、已經不再顯示的圖片紀錄會一併刪除。', async () => {
+              await deletePost(post.id)
+              onClose()
+            })
+          }
+        >
+          刪除
+        </button>
+      </div>
       {dialog}
-    </article>
+    </Modal>
   )
 }
 
 function PostForm({ onClose }: { onClose: () => void }) {
-  const { data, savePost } = useStudio()
+  const { savePost } = useStudio()
   const [title, setTitle] = useState('')
-  const [characterId, setCharacterId] = useState('')
-  const [status, setStatus] = useState<IgStatus>('unshot')
-  const [types, setTypes] = useState<ContentType[]>([])
-  const [caption, setCaption] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setError(null)
     try {
-      await savePost({ characterId: characterId || null, title, status, contentTypes: types, caption, publishedOn: '' })
+      await savePost({
+        characterId: null,
+        title,
+        status: 'unshot',
+        contentTypes: [],
+        caption: '',
+        publishedOn: '',
+      })
       onClose()
     } catch (caught) {
       setError(messageOf(caught))
@@ -164,47 +252,20 @@ function PostForm({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="新增 IG 內容" onClose={onClose}>
+    <Modal title="新增 post" onClose={onClose}>
       <form onSubmit={(event) => void submit(event)}>
         {error ? <p className="form-error">{error}</p> : null}
         <Field label="標題">
           <input required value={title} onChange={(event) => setTitle(event.target.value)} autoFocus />
         </Field>
-        <Field label="角色（可留空）">
-          <select value={characterId} onChange={(event) => setCharacterId(event.target.value)}>
-            <option value="">不連結角色</option>
-            {sortedCharacters(data.characters).map((character) => (
-              <option key={character.id} value={character.id}>
-                {characterLabel(character)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <div className="pill-row" style={{ marginBottom: 12 }}>
-          {IG_STATUSES.map((item) => (
-            <button key={item.id} className={status === item.id ? 'pill on' : 'pill'} type="button" onClick={() => setStatus(item.id)}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <div className="pill-row" style={{ marginBottom: 12 }}>
-          {CONTENT_TYPES.map((type) => (
-            <button
-              key={type.id}
-              className={types.includes(type.id) ? 'pill on' : 'pill'}
-              type="button"
-              onClick={() => setTypes((current) => (current.includes(type.id) ? current.filter((item) => item !== type.id) : [...current, type.id]))}
-            >
-              {type.label}
-            </button>
-          ))}
-        </div>
-        <Field label="Caption 文案靈感">
-          <textarea value={caption} onChange={(event) => setCaption(event.target.value)} />
-        </Field>
+        <p className="muted">加入後撳這一行，就可以揀角色同類型。</p>
         <div className="row-actions">
-          <button className="btn quiet" type="button" onClick={onClose}>取消</button>
-          <button className="btn primary" type="submit">儲存內容</button>
+          <button className="btn quiet" type="button" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn primary" type="submit">
+            加入清單
+          </button>
         </div>
       </form>
     </Modal>

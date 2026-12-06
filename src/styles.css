@@ -133,6 +133,60 @@ body::before {
 }
 .card-grid > * { min-width: 0; }
 
+.post-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.post-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 18px;
+  background: rgba(251, 248, 242, 0.82);
+  border: 1px solid var(--line);
+}
+.post-tick {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: #e4dfd4;
+  color: #8a837a;
+}
+.post-tick.done {
+  background: #3f8f5a;
+  color: #f4faf6;
+}
+.post-tick svg { width: 22px; height: 22px; }
+.post-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  text-align: left;
+  padding: 8px 10px;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.post-open:focus-visible, .post-tick:focus-visible {
+  outline: 2px solid #8690a2;
+  outline-offset: 2px;
+}
+
 .card, .modal, .empty, .notice, .toast {
   background: rgba(251, 248, 242, 0.82);
   border: 1px solid var(--line);
@@ -253,6 +307,15 @@ textarea { min-height: 96px; resize: vertical; }
   padding: 8px;
 }
 .inline-label:focus { background: white; }
+.title-input {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 600;
+  padding-left: 0;
+}
 
 .tag {
   display: inline-flex;
@@ -393,6 +456,7 @@ textarea { min-height: 96px; resize: vertical; }
 }
 .directory-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -506,7 +570,7 @@ textarea { min-height: 96px; resize: vertical; }
   .side-spacer { margin-top: auto; display: grid; gap: 8px; }
   .mobile-topbar, .bottom-nav { display: none; }
   .main { padding: 28px 32px 48px; }
-  .card-grid { grid-template-columns: 1fr 1fr; }
+  .card-grid, .post-list { grid-template-columns: 1fr 1fr; }
   .directory-list { grid-template-columns: 1fr 1fr; }
   .directory-scroll { max-height: 52vh; }
   .section-head { flex-direction: row; align-items: end; }

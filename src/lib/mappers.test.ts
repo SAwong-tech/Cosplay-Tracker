@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checklistFromDb, checklistToDb, postFromDb, postToDb } from './mappers'
+import { characterFromDb, characterToDb, checklistFromDb, checklistToDb, postFromDb, postToDb } from './mappers'
 import type { ChecklistItem, IgPost } from '../types'
 
 const userId = '99999999-9999-7999-8999-999999999999'
@@ -33,6 +33,32 @@ describe('IG post character mapping', () => {
     expect(postFromDb(row)).toMatchObject({ characterId, title: '合作相', status: 'published' })
   })
 })
+
+describe('character year mapping', () => {
+  it('defaults a null plan year from the month and writes an explicit blank as 待定', () => {
+    const derived = characterFromDb({
+      id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+      name: '甘雨',
+      expected_month: '2026-07',
+      plan_year: null,
+    })
+    expect(derived.planYear).toBe('2026')
+    expect(derived.expectedMonth).toBe('2026-07')
+    expect(characterFromDb({ ...derivedRow(), plan_year: '' }).planYear).toBe('')
+    expect(characterFromDb({ ...derivedRow(), plan_year: '2028' }).planYear).toBe('2028')
+    expect(characterToDb({ ...derived, planYear: '' }, userId).plan_year).toBe('')
+    expect(characterToDb({ ...derived, planYear: '2028' }, userId).plan_year).toBe('2028')
+  })
+})
+
+function derivedRow() {
+  return {
+    id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+    name: '甘雨',
+    expected_month: '2026-07',
+    plan_year: null,
+  }
+}
 
 describe('checklist mapping', () => {
   it('round-trips a publish item without turning it into shopping', () => {

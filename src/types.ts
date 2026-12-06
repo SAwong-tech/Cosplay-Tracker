@@ -22,6 +22,7 @@ export interface Character {
   gender: Gender
   status: CharacterStatus
   expectedMonth: string
+  planYear: string
   venue: string
   isCollab: boolean
   createdAt: string
@@ -138,6 +139,7 @@ export interface CharacterDraft {
   gender: Gender
   status: CharacterStatus
   expectedMonth: string
+  planYear: string
   venue: string
   isCollab: boolean
 }

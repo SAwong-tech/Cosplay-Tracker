@@ -18,7 +18,7 @@ import type {
   ShoppingCategory,
 } from '../types'
 import { CONTENT_TYPE_IDS, DEFAULT_IG_TARGET } from './constants'
-import { emptyData } from './domain'
+import { emptyData, resolvePlanYear } from './domain'
 import { createId, isUuid, nowIso } from './id'
 
 const STATUSES = new Set<CharacterStatus>(['wishlist', 'preparing', 'cosplayed', 'archived'])
@@ -195,6 +195,10 @@ function fromCharacterList(list: unknown[]): AppData {
       gender: parseGender(pick(record, ['gender', '性別'])),
       status: parseStatus(pick(record, ['status', '狀態'])),
       expectedMonth: parseMonth(pick(record, ['expectedMonth', 'expected_month', '預計月份', '月份'])),
+      planYear: resolvePlanYear(
+        pick(record, ['planYear', 'plan_year', '年份']),
+        parseMonth(pick(record, ['expectedMonth', 'expected_month', '預計月份', '月份'])),
+      ),
       venue: text(pick(record, ['venue', '場地', '地點'])),
       isCollab: parseBool(pick(record, ['isCollab', 'is_collab', 'collab', '雙人', '雙人合作'])),
       createdAt: stamp,
@@ -297,6 +301,8 @@ function readCharacter(input: unknown, ids: Map<string, string>, stamp: string):
   if (!name) return null
   const gender = record.gender === 'male' ? 'male' : 'female'
   const status = STATUSES.has(record.status as CharacterStatus) ? (record.status as CharacterStatus) : 'wishlist'
+  const expectedMonth = parseMonth(record.expectedMonth)
+  const storedYear = record.planYear !== undefined ? record.planYear : record.plan_year
   return {
     id: mapId(record.id, ids),
     name,
@@ -304,7 +310,8 @@ function readCharacter(input: unknown, ids: Map<string, string>, stamp: string):
     version: text(record.version),
     gender,
     status,
-    expectedMonth: parseMonth(record.expectedMonth),
+    expectedMonth,
+    planYear: resolvePlanYear(storedYear, expectedMonth),
     venue: text(record.venue),
     isCollab: record.isCollab === true,
     createdAt: text(record.createdAt) || stamp,
