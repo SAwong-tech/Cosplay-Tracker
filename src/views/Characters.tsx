@@ -3,7 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterStatus, Gender } from '../types'
 import { CHARACTER_STATUSES } from '../lib/constants'
 import { hkYear } from '../lib/dates'
-import { characterLabel, compareCharactersByPlan, directoryCharacters, listedPlanYears, matchesCharacterFilters, matchesPlanYear, planWhenLabel } from '../lib/domain'
+import { characterLabel, compareCharactersByPlan, directoryForStatus, listedPlanYears, matchesCharacterFilters, matchesPlanYear, planWhenLabel } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { CharacterCard, CharacterForm } from '../components/CharacterCard'
 import { EmptyState } from '../components/ui'
@@ -33,7 +33,7 @@ export function Characters() {
 
   return (
     <>
-      <PageIntro title="角色管理中心" lede="由靈感到完結。每張卡片可以揀年份同月份，卡片同名單都由最近的年份月份排起，待定放在後面。點名稱打開完整卡片。每張卡片有年份、月份、版本、場地、購物、手作整毛同出片清單。" />
+      <PageIntro title="角色管理中心" lede="由靈感到完結。角色名單只顯示目前狀態分頁的角色；年份篩選會一併生效，搜尋亦只在這批名稱裡找。每張卡片可以揀年份同月份，卡片同名單都由最近的年份月份排起，待定放在後面。點名稱打開完整卡片。" />
       <YearSwitch year={year} onYear={setYear} characters={data.characters} />
       <div className="segment" role="tablist" aria-label="角色狀態">
         {CHARACTER_STATUSES.map((item) => {
@@ -74,7 +74,15 @@ export function Characters() {
           新增角色
         </button>
       </div>
-      {data.characters.length > 0 ? <CharacterDirectory characters={inYear} yearLabel={yearLabel} onOpen={setOpenedId} /> : null}
+      {data.characters.length > 0 ? (
+        <CharacterDirectory
+          key={status}
+          characters={directoryForStatus(data.characters, status, year)}
+          status={status}
+          yearLabel={yearLabel}
+          onOpen={setOpenedId}
+        />
+      ) : null}
       {visible.length === 0 ? (
         <EmptyState
           title="這格還是空白的"
@@ -145,29 +153,31 @@ function YearSwitch({
 
 function CharacterDirectory({
   characters,
+  status,
   yearLabel,
   onOpen,
 }: {
   characters: Character[]
+  status: CharacterStatus
   yearLabel: string
   onOpen: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLocaleLowerCase('zh-Hant')
-  const listed = directoryCharacters(characters).filter((character) => {
+  const label = statusLabel(status)
+  const hint = CHARACTER_STATUSES.find((item) => item.id === status)?.hint ?? ''
+  const listed = characters.filter((character) => {
     if (!needle) return true
-    const haystack = `${character.name} ${character.version} ${statusLabel(character.status)} ${planWhenLabel(character)}`.toLocaleLowerCase('zh-Hant')
+    const haystack = `${character.name} ${character.version} ${label} ${planWhenLabel(character)}`.toLocaleLowerCase('zh-Hant')
     return haystack.includes(needle)
   })
-  const groups = CHARACTER_STATUSES.map((status) => ({
-    ...status,
-    rows: listed.filter((character) => character.status === status.id),
-  })).filter((group) => group.rows.length > 0)
 
   return (
     <section className="directory" aria-label="角色名單">
       <h2 className="directory-title">角色名單</h2>
-      <p className="muted directory-lede">{yearLabel} · {characters.length} 個角色，依狀態排列，組內由最近的年份月份開始。點名稱打開卡片。</p>
+      <p className="muted directory-lede">
+        {label} {hint} · {yearLabel} · {characters.length} 個角色，由最近的年份月份開始。點名稱打開卡片。
+      </p>
       <label className="field">
         <span>搜尋名稱或版本</span>
         <input
@@ -182,22 +192,20 @@ function CharacterDirectory({
         <p className="muted">沒有符合的角色。</p>
       ) : (
         <div className="directory-scroll">
-          {groups.map((group) => (
-            <section key={group.id} className="directory-group" aria-label={group.label}>
-              <h3>{group.label}</h3>
-              <ul className="directory-list">
-                {group.rows.map((character) => (
-                  <li key={character.id}>
-                    <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
-                      <span className="directory-name">{characterLabel(character)}</span>
-                      <span className="tag">{planWhenLabel(character)}</span>
-                      <span className="tag">{group.label}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <section className="directory-group" aria-label={label}>
+            <h3>{label}</h3>
+            <ul className="directory-list">
+              {listed.map((character) => (
+                <li key={character.id}>
+                  <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
+                    <span className="directory-name">{characterLabel(character)}</span>
+                    <span className="tag">{planWhenLabel(character)}</span>
+                    <span className="tag">{label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
       )}
     </section>

@@ -5,6 +5,7 @@ import {
   characterName,
   compareCharactersByPlan,
   directoryCharacters,
+  directoryForStatus,
   emptyData,
   goalForYear,
   matchesCharacterFilters,
@@ -12,6 +13,7 @@ import {
   prepPercent,
   matchesPlanYear,
   matchesPostList,
+  planYearChoices,
   publishedInYear,
   resolvePlanYear,
   sortedCharacters,
@@ -267,6 +269,64 @@ describe('prep, filters, and the yearly IG goal', () => {
     expect(matchesPlanYear(open, 'all')).toBe(true)
     expect(matchesPlanYear(later, '2026')).toBe(false)
     expect(matchesPlanYear(later, '2028')).toBe(true)
+  })
+
+  it('keeps 2024 in the year menu and still offers every stored year', () => {
+    expect(planYearChoices('', 2026)).toEqual(['2024', '2025', '2026', '2027', '2028', '2029', '2030'])
+    expect(planYearChoices('', 2027)[0]).toBe('2024')
+    expect(planYearChoices('', 2027).at(-1)).toBe('2031')
+    expect(planYearChoices('', 2023)).toEqual(['2023', '2024', '2025', '2026', '2027'])
+    const stored = planYearChoices('2035', 2026, ['2022', '待定', '1999', ''])
+    expect(stored[0]).toBe('2022')
+    expect(stored).toContain('2023')
+    expect(stored).toContain('2024')
+    expect(stored).toContain('2030')
+    expect(stored).toContain('2035')
+    expect(stored).not.toContain('2031')
+    expect(stored).not.toContain('1999')
+  })
+
+  it('limits the name directory to the active status and year', () => {
+    const wishEarly = character({
+      id: '22222222-2222-7222-8222-222222222222',
+      name: '甘雨',
+      version: '私服',
+      status: 'wishlist',
+      planYear: '2024',
+      expectedMonth: '2024-08',
+    })
+    const wishLate = character({
+      id: '33333333-3333-7333-8333-333333333333',
+      name: '刻晴',
+      version: '',
+      status: 'wishlist',
+      planYear: '2026',
+      expectedMonth: '2026-01',
+    })
+    const preparing = character({
+      id: '44444444-4444-7444-8444-444444444444',
+      name: '鍾離',
+      version: '',
+      status: 'preparing',
+      planYear: '2026',
+      expectedMonth: '2026-03',
+    })
+    const archived = character({
+      id: '55555555-5555-7555-8555-555555555555',
+      name: '胡桃',
+      version: '',
+      status: 'archived',
+      planYear: '',
+      expectedMonth: '',
+    })
+    const rows = [preparing, archived, wishEarly, wishLate]
+    expect(directoryForStatus(rows, 'wishlist', 'all').map((item) => item.name)).toEqual(['刻晴', '甘雨'])
+    expect(directoryForStatus(rows, 'preparing', 'all').map((item) => item.name)).toEqual(['鍾離'])
+    expect(directoryForStatus(rows, 'cosplayed', 'all')).toEqual([])
+    expect(directoryForStatus(rows, 'archived', 'unset').map((item) => item.name)).toEqual(['胡桃'])
+    expect(directoryForStatus(rows, 'wishlist', '2024').map((item) => item.name)).toEqual(['甘雨'])
+    expect(directoryForStatus(rows, 'wishlist', '2026').map((item) => item.name)).toEqual(['刻晴'])
+    expect(directoryForStatus(rows, 'preparing', '2024')).toEqual([])
   })
 
   it('unlinks IG posts when a character is deleted and removes that character lists', () => {
