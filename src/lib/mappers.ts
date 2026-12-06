@@ -1,6 +1,7 @@
 import type {
   Appearance,
   Character,
+  CharacterPhoto,
   ChecklistItem,
   ContentType,
   Goal,
@@ -13,7 +14,7 @@ import type {
 } from '../types'
 import { DEFAULT_REMINDER_PREFS } from './constants'
 import { CONTENT_TYPE_IDS } from './constants'
-import { normalizeScheduleMonth } from './dates'
+import { normalizeDriveUrl, normalizePlanDay, normalizeScheduleMonth } from './dates'
 import { isPlanYear, resolvePlanYear } from './domain'
 
 export type DbRow = Record<string, unknown>
@@ -25,6 +26,7 @@ export const DB_TABLE = {
   igAssets: 'ig_assets',
   lenses: 'lenses',
   lensPhotos: 'lens_photos',
+  characterPhotos: 'character_photos',
   appearances: 'appearances',
   goals: 'goals',
 } as const
@@ -38,6 +40,7 @@ const TABLE_BY_NAME: Record<string, TableKey> = {
   ig_assets: 'igAssets',
   lenses: 'lenses',
   lens_photos: 'lensPhotos',
+  character_photos: 'characterPhotos',
   appearances: 'appearances',
   goals: 'goals',
 }
@@ -73,6 +76,8 @@ export function characterFromDb(row: DbRow): Character {
         : 'wishlist',
     expectedMonth: text(row, 'expected_month'),
     planYear: resolvePlanYear(row.plan_year, text(row, 'expected_month')),
+    planDay: planDayFromDb(row.plan_day, resolvePlanYear(row.plan_year, text(row, 'expected_month')), text(row, 'expected_month')),
+    driveUrl: driveUrlFromDb(row.drive_url),
     venue: text(row, 'venue'),
     isCollab: row.is_collab === true,
     createdAt: text(row, 'created_at'),
@@ -91,6 +96,8 @@ export function characterToDb(row: Character, userId: string): DbRow {
     status: row.status,
     expected_month: nullable(row.expectedMonth),
     plan_year: isPlanYear(row.planYear) ? row.planYear : '',
+    plan_day: planDayToDb(row),
+    drive_url: driveUrlToDb(row.driveUrl),
     venue: row.venue,
     is_collab: row.isCollab,
     created_at: row.createdAt,
@@ -238,6 +245,68 @@ export function lensPhotoFromDb(row: DbRow): LensPhoto {
     storagePath: text(row, 'storage_path'),
     createdAt: text(row, 'created_at'),
     updatedAt: text(row, 'updated_at'),
+  }
+}
+
+export function characterPhotoFromDb(row: DbRow): CharacterPhoto {
+  return {
+    id: text(row, 'id'),
+    characterId: text(row, 'character_id'),
+    label: text(row, 'label'),
+    url: text(row, 'url'),
+    storagePath: text(row, 'storage_path'),
+    createdAt: text(row, 'created_at'),
+    updatedAt: text(row, 'updated_at'),
+  }
+}
+
+export function characterPhotoToDb(row: CharacterPhoto, userId: string): DbRow {
+  return {
+    id: row.id,
+    user_id: userId,
+    character_id: row.characterId,
+    label: row.label,
+    url: row.url,
+    storage_path: nullable(row.storagePath),
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+function planDayFromDb(value: unknown, planYear: string, expectedMonth: string): string {
+  if (value === null || value === undefined || value === '') return ''
+  const raw = typeof value === 'number' && Number.isInteger(value) ? String(value) : typeof value === 'string' ? value.trim() : ''
+  if (!raw) return ''
+  try {
+    return normalizePlanDay(raw, planYear, expectedMonth)
+  } catch {
+    return ''
+  }
+}
+
+function planDayToDb(row: Pick<Character, 'planYear' | 'expectedMonth' | 'planDay'>): number | null {
+  try {
+    const day = normalizePlanDay(row.planDay, row.planYear, row.expectedMonth)
+    return day ? Number(day) : null
+  } catch {
+    return null
+  }
+}
+
+function driveUrlFromDb(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) return ''
+  try {
+    return normalizeDriveUrl(value)
+  } catch {
+    return ''
+  }
+}
+
+function driveUrlToDb(value: string): string {
+  try {
+    return normalizeDriveUrl(value)
+  } catch {
+    return ''
   }
 }
 

@@ -21,7 +21,7 @@ export function ReminderBoard({
     {
       today,
       lenses: data.lenses,
-      appearances: data.appearances,
+      characters: data.characters,
       checklistItems: data.checklistItems,
       prefs: reminderPrefs,
     },

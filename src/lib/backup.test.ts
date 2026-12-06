@@ -17,6 +17,8 @@ describe('JSON backup and character-list import', () => {
       status: 'preparing',
       expectedMonth: '2026-12',
       planYear: '2026',
+      planDay: '',
+      driveUrl: '',
       venue: 'C3',
       isCollab: false,
       createdAt: '2026-11-01T00:00:00.000Z',
@@ -25,6 +27,84 @@ describe('JSON backup and character-list import', () => {
     data.characters.push(character)
     const parsed = parseBackup(serializeBackup(data))
     expect(parsed.characters).toEqual([character])
+  })
+
+  it('round-trips a confirmed day, Drive link, and reference photo, and does not invent a day', () => {
+    const data = emptyData()
+    data.characters.push({
+      id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+      name: '刻晴',
+      series: '原神',
+      version: '私服',
+      gender: 'female',
+      status: 'preparing',
+      expectedMonth: '2026-12',
+      planYear: '2026',
+      planDay: '15',
+      driveUrl: 'https://drive.google.com/drive/folders/qing',
+      venue: '',
+      isCollab: false,
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-02T00:00:00.000Z',
+    })
+    data.characterPhotos.push({
+      id: 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb',
+      characterId: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+      label: '訂單',
+      url: 'https://example.com/ref.jpg',
+      storagePath: '',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    })
+    const parsed = parseBackup(serializeBackup(data))
+    expect(parsed.characters[0]).toMatchObject({ planDay: '15', driveUrl: 'https://drive.google.com/drive/folders/qing' })
+    expect(parsed.characterPhotos).toEqual(data.characterPhotos)
+
+    const older = parseBackup(
+      JSON.stringify({
+        characters: [
+          {
+            id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+            name: '甘雨',
+            series: '',
+            version: '',
+            gender: 'female',
+            status: 'wishlist',
+            expectedMonth: '2026-07',
+            planYear: '2026',
+            venue: '',
+            isCollab: false,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    )
+    expect(older.characters[0]).toMatchObject({ planDay: '', driveUrl: '' })
+    expect(older.characterPhotos).toEqual([])
+
+    const listed = parseBackup(
+      JSON.stringify([
+        {
+          角色: '胡桃',
+          預計月份: '2026-08',
+          年份: '2026',
+          日子: '9',
+          driveUrl: 'https://docs.google.com/document/d/hutao/edit',
+          相片: ['https://example.com/hutao.jpg'],
+        },
+      ]),
+    )
+    expect(listed.characters[0]).toMatchObject({
+      planYear: '2026',
+      expectedMonth: '2026-08',
+      planDay: '9',
+      driveUrl: 'https://docs.google.com/document/d/hutao/edit',
+    })
+    expect(listed.characterPhotos[0]?.url).toBe('https://example.com/hutao.jpg')
+    expect(() =>
+      parseBackup(JSON.stringify([{ 角色: '甘雨', 預計月份: '2026-02', 年份: '2026', 日子: '31' }])),
+    ).toThrow('日期唔正確')
   })
 
   it('imports a nested character list and remaps non-uuid ids inside a flat backup', () => {

@@ -1,6 +1,6 @@
-import type { Appearance, ChecklistItem, Lens, ReminderPrefs, TabId } from '../types'
+import type { Character, ChecklistItem, Lens, ReminderPrefs, TabId } from '../types'
 import { countdownLabel, dayOfMonth, diffDays, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, lensExpiry } from './dates'
-import { isWigTask } from './domain'
+import { characterLabel, isWigTask, planDate } from './domain'
 
 export const APP_BASE = '/Cosplay-Tracker/'
 
@@ -29,7 +29,7 @@ export interface PushNote {
 export interface ReminderSnapshot {
   today: string
   lenses: Lens[]
-  appearances: Appearance[]
+  characters: Pick<Character, 'id' | 'name' | 'version' | 'planYear' | 'expectedMonth' | 'planDay'>[]
   checklistItems: ChecklistItem[]
   prefs: ReminderPrefs
 }
@@ -114,19 +114,20 @@ function lensExpiryReminders(snapshot: ReminderSnapshot, mode: 'app' | 'push'): 
 
 function appearanceReminders(snapshot: ReminderSnapshot, mode: 'app' | 'push'): StudioReminder[] {
   const reminders: StudioReminder[] = []
-  for (const item of snapshot.appearances) {
-    if (!item.eventDate) continue
-    const days = diffDays(snapshot.today, item.eventDate)
-    const place = item.venue ? ` · ${item.venue}` : ''
-    const when = formatDisplayDate(item.eventDate)
+  for (const character of snapshot.characters) {
+    const eventDate = planDate(character)
+    if (!eventDate) continue
+    const days = diffDays(snapshot.today, eventDate)
+    const name = characterLabel(character)
+    const when = formatDisplayDate(eventDate)
     if (mode === 'app' && days >= 0 && days <= 7) {
       const title = days === 0 ? '今日出角' : days === 1 ? '明日出角' : `出角還有 ${days} 日`
       reminders.push({
-        dedupeKey: `appearance-app:${item.id}:${item.eventDate}`,
+        dedupeKey: `appearance-app:${character.id}:${eventDate}`,
         kind: 'appearance',
         tone: days <= 1 ? 'gold' : 'veil',
         title,
-        body: `${item.title} · ${when}${place}`,
+        body: `${name} · ${when}`,
         url: link('open=dashboard&focus=appearance'),
         tab: 'dashboard',
         focus: 'appearance',
@@ -134,11 +135,11 @@ function appearanceReminders(snapshot: ReminderSnapshot, mode: 'app' | 'push'): 
     }
     if (mode === 'push' && days >= 2 && days <= 7) {
       reminders.push({
-        dedupeKey: `appearance-week:${item.id}:${item.eventDate}`,
+        dedupeKey: `appearance-week:${character.id}:${eventDate}`,
         kind: 'appearance',
         tone: 'veil',
         title: days === 7 ? '出角還有 7 日' : '即將出角',
-        body: `${item.title} 還有 ${days} 日（${when}）${place}`,
+        body: `${name} 還有 ${days} 日（${when}）`,
         url: link('open=dashboard&focus=appearance'),
         tab: 'dashboard',
         focus: 'appearance',
@@ -146,11 +147,11 @@ function appearanceReminders(snapshot: ReminderSnapshot, mode: 'app' | 'push'): 
     }
     if (mode === 'push' && days === 1) {
       reminders.push({
-        dedupeKey: `appearance-day:${item.id}:${item.eventDate}`,
+        dedupeKey: `appearance-day:${character.id}:${eventDate}`,
         kind: 'appearance',
         tone: 'gold',
         title: '明日出角',
-        body: `${item.title} · ${when}${place}`,
+        body: `${name} · ${when}`,
         url: link('open=dashboard&focus=appearance'),
         tab: 'dashboard',
         focus: 'appearance',

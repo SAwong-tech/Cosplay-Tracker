@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { hkDate, addDays, diffDays, expiryState, lensExpiry } from './dates'
 import {
+  appearanceCountdown,
   characterLabel,
   characterName,
   compareCharactersByPlan,
@@ -16,17 +17,21 @@ import {
   prepPercent,
   matchesPlanYear,
   matchesPostList,
+  planDate,
+  planWhenLabel,
   planYearChoices,
   postListWhen,
   publishedInYear,
+  residualAppearances,
   resolvePlanYear,
   sortedCharacters,
   sortedIgPosts,
   statusForListState,
+  upcomingRoles,
   withoutCharacter,
 } from './domain'
 import { createId, isUuid } from './id'
-import type { Character, ChecklistItem, IgPost } from '../types'
+import type { Appearance, Character, ChecklistItem, IgPost } from '../types'
 
 const today = '2026-11-28'
 
@@ -41,6 +46,8 @@ function character(partial: Partial<Character> = {}): Character {
     expectedMonth: '2026-12',
     venue: 'C3',
     planYear: '2026',
+    planDay: '',
+    driveUrl: '',
     isCollab: false,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -383,15 +390,15 @@ describe('prep, filters, and the yearly IG goal', () => {
       'post-bare',
       'post-open',
     ])
-    expect(postListWhen(posts[2]!, characters)).toEqual({ label: '2026年12月', rank: 202612 })
+    expect(postListWhen(posts[2]!, characters)).toEqual({ label: '2026年12月', rank: 20261200 })
     expect(postListWhen(posts[1]!, characters).label).toBe('2026年12月')
-    expect(postListWhen(posts[3]!, characters)).toEqual({ label: '2026年 · 未定期份', rank: 202600 })
+    expect(postListWhen(posts[3]!, characters)).toEqual({ label: '2026年 · 未定期份', rank: 20260000 })
     expect(postListWhen(posts[5]!, characters)).toEqual({ label: '待定', rank: null })
-    expect(postListWhen(posts[6]!, characters)).toEqual({ label: '2026年11月2日', rank: 202611 })
+    expect(postListWhen(posts[6]!, characters)).toEqual({ label: '2026年11月2日', rank: 20261102 })
     expect(postListWhen(posts[7]!, characters)).toEqual({ label: '待定', rank: null })
     expect(postListWhen(posts[8]!, characters)).toEqual({ label: '待定', rank: null })
     expect(postListWhen(posts[9]!, characters)).toEqual({ label: '待定', rank: null })
-    expect(postListWhen(posts[10]!, characters)).toEqual({ label: '2027年1月4日', rank: 202701 })
+    expect(postListWhen(posts[10]!, characters)).toEqual({ label: '2027年1月4日', rank: 20270104 })
     const unpublished = sortedIgPosts(posts, characters, 'unpublished')
     expect(unpublished.map((item) => item.id)).toEqual([
       'post-dec-late',
@@ -410,6 +417,76 @@ describe('prep, filters, and the yearly IG goal', () => {
       'post-published-blank',
       'post-open',
     ])
+  })
+
+  it('uses a confirmed day in the post date, newest first, and leaves 待定 last', () => {
+    const late = character({ id: '22222222-2222-7222-8222-222222222222', name: '刻晴', planYear: '2026', expectedMonth: '2026-12', planDay: '20' })
+    const early = character({ id: '33333333-3333-7333-8333-333333333333', name: '甘雨', planYear: '2026', expectedMonth: '2026-12', planDay: '05' })
+    const open = character({ id: '44444444-4444-7444-8444-444444444444', name: '胡桃', planYear: '2026', expectedMonth: '2026-12', planDay: '' })
+    const undecided = character({ id: '66666666-6666-7666-8666-666666666666', name: '申鶴', planYear: '', expectedMonth: '', planDay: '12' })
+    const posts = [
+      post({ id: 'early', title: '五日', characterId: early.id }),
+      post({ id: 'open', title: '未定日', characterId: open.id }),
+      post({ id: 'late', title: '二十日', characterId: late.id }),
+      post({ id: 'ignored', title: '待定角色', characterId: undecided.id, status: 'published', publishedOn: '2026-12-25' }),
+      post({ id: 'collab', title: '合作', characterId: null, status: 'published', publishedOn: '2026-12-18' }),
+    ]
+    expect(sortedIgPosts(posts, [late, early, open, undecided], 'all').map((item) => item.id)).toEqual([
+      'late',
+      'collab',
+      'early',
+      'open',
+      'ignored',
+    ])
+    expect(postListWhen(posts[2]!, [late])).toEqual({ label: '2026年12月20日', rank: 20261220 })
+    expect(postListWhen(posts[1]!, [open])).toEqual({ label: '2026年12月', rank: 20261200 })
+    expect(planWhenLabel(early)).toBe('2026年12月5日')
+    expect(planDate(open)).toBeNull()
+    expect(planDate(undecided)).toBeNull()
+    expect(
+      compareCharactersByPlan(
+        character({ name: '甘雨', version: '私服', planDay: '5' }),
+        character({ name: '甘雨', version: '私服', planDay: '20' }),
+      ),
+    ).toBe(0)
+  })
+
+  it('puts only complete future card dates on 即將出角 and keeps unmatched manual rows', () => {
+    const today = '2026-12-06'
+    const soon = character({ id: '22222222-2222-7222-8222-222222222222', name: '刻晴', version: '私服', planDay: '8' })
+    const todayRole = character({ id: '33333333-3333-7333-8333-333333333333', name: '甘雨', version: '', planDay: '6' })
+    const past = character({ id: '44444444-4444-7444-8444-444444444444', name: '胡桃', planDay: '1' })
+    const monthOnly = character({ id: '55555555-5555-7555-8555-555555555555', name: '雷電將軍', planDay: '' })
+    const yearOnly = character({ id: '66666666-6666-7666-8666-666666666666', name: '申鶴', planYear: '2026', expectedMonth: '', planDay: '' })
+    const roles = upcomingRoles([past, monthOnly, soon, yearOnly, todayRole], today)
+    expect(roles.map((item) => item.name)).toEqual(['甘雨', '刻晴 · 私服'])
+    expect(roles.map((item) => appearanceCountdown(item.days))).toEqual(['今日', '還有 2 日'])
+    expect(roles.every((item) => item.eventDate >= today)).toBe(true)
+
+    const matched: Appearance = {
+      id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
+      characterId: soon.id,
+      title: '舊名',
+      eventDate: '2026-12-08',
+      venue: '灣仔',
+      notes: '備註',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    }
+    const leftover: Appearance = {
+      id: 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb',
+      characterId: monthOnly.id,
+      title: '手動出角',
+      eventDate: '2026-12-20',
+      venue: 'C3',
+      notes: '',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    }
+    const unlinked: Appearance = { ...leftover, id: 'cccccccc-cccc-7ccc-8ccc-cccccccccccc', characterId: null, title: '未連結' }
+    const stored = [matched, leftover, unlinked]
+    expect(residualAppearances(stored, [soon, monthOnly]).map((item) => item.id)).toEqual([leftover.id, unlinked.id])
+    expect(stored).toHaveLength(3)
   })
 
   it('groups every status for the All tab and keeps filters on the name list', () => {
