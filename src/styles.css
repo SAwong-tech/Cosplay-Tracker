@@ -131,6 +131,17 @@ body::before {
   grid-template-columns: 1fr;
   gap: 14px;
 }
+.status-groups { display: grid; gap: 22px; }
+.status-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 600;
+}
 .card-grid > * { min-width: 0; }
 
 .post-list {
@@ -180,8 +191,18 @@ body::before {
   font-size: 18px;
   font-weight: 600;
   color: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.post-title {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
+.post-when { flex: none; font-family: var(--sans); font-weight: 500; }
 .post-open:focus-visible, .post-tick:focus-visible {
   outline: 2px solid #8690a2;
   outline-offset: 2px;

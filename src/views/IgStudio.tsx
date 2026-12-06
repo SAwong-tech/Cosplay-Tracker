@@ -3,7 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { ContentType, IgPost } from '../types'
 import { CONTENT_TYPES, contentLabel } from '../lib/constants'
 import { hkDate } from '../lib/dates'
-import { characterLabel, isPublishedPost, matchesPostList, sortedCharacters, statusForListState } from '../lib/domain'
+import { characterLabel, isPublishedPost, postListWhen, sortedCharacters, sortedIgPosts, statusForListState } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { EmptyState, Field, Modal, messageOf, useConfirm } from '../components/ui'
 
@@ -15,10 +15,7 @@ export function IgStudio() {
   const [creating, setCreating] = useState(false)
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [listError, setListError] = useState<string | null>(null)
-  const posts = data.igPosts
-    .filter((post) => matchesPostList(post, filter))
-    .slice()
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+  const posts = sortedIgPosts(data.igPosts, data.characters, filter)
   const unpublished = data.igPosts.filter((post) => !isPublishedPost(post)).length
   const published = data.igPosts.filter((post) => isPublishedPost(post)).length
   const opened = data.igPosts.find((post) => post.id === openedId) ?? null
@@ -46,7 +43,7 @@ export function IgStudio() {
 
   return (
     <>
-      <PageIntro title="出 post 清單" lede="每一行只顯示標題。綠色剔表示已經出 post，灰色表示未出。撳一行先睇角色同類型。" />
+      <PageIntro title="出 post 清單" lede="每一行顯示標題同出 cos 日期。綠色剔表示已經出 post，灰色表示未出。清單跟角色卡嘅出 cos 日期由新到舊排列，未有日期嘅放後面。撳一行先睇角色同類型。" />
       <div className="pill-row" style={{ marginBottom: 14 }} role="tablist" aria-label="出 post 狀態">
         <button className={filter === 'all' ? 'pill on' : 'pill'} type="button" role="tab" aria-selected={filter === 'all'} onClick={() => setFilter('all')}>
           全部 {data.igPosts.length}
@@ -69,7 +66,13 @@ export function IgStudio() {
       ) : (
         <ul className="post-list">
           {posts.map((post) => (
-            <PostRow key={post.id} post={post} onOpen={() => setOpenedId(post.id)} onToggle={(next) => void setPosted(post, next)} />
+            <PostRow
+              key={post.id}
+              post={post}
+              when={postListWhen(post, data.characters).label}
+              onOpen={() => setOpenedId(post.id)}
+              onToggle={(next) => void setPosted(post, next)}
+            />
           ))}
         </ul>
       )}
@@ -79,7 +82,17 @@ export function IgStudio() {
   )
 }
 
-function PostRow({ post, onOpen, onToggle }: { post: IgPost; onOpen: () => void; onToggle: (published: boolean) => void }) {
+function PostRow({
+  post,
+  when,
+  onOpen,
+  onToggle,
+}: {
+  post: IgPost
+  when: string
+  onOpen: () => void
+  onToggle: (published: boolean) => void
+}) {
   const published = isPublishedPost(post)
   return (
     <li className="post-row">
@@ -93,7 +106,8 @@ function PostRow({ post, onOpen, onToggle }: { post: IgPost; onOpen: () => void;
         <TickIcon />
       </button>
       <button className="post-open" type="button" onClick={onOpen}>
-        {post.title}
+        <span className="post-title">{post.title}</span>
+        <span className="tag post-when">{when}</span>
       </button>
     </li>
   )

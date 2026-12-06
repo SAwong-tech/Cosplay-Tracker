@@ -3,14 +3,24 @@ import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterStatus, Gender } from '../types'
 import { CHARACTER_STATUSES } from '../lib/constants'
 import { hkYear } from '../lib/dates'
-import { characterLabel, compareCharactersByPlan, directoryForStatus, listedPlanYears, matchesCharacterFilters, matchesPlanYear, planWhenLabel } from '../lib/domain'
+import {
+  characterLabel,
+  groupCharactersByStatus,
+  listedCharacters,
+  listedPlanYears,
+  matchesDirectoryQuery,
+  matchesPlanYear,
+  planWhenLabel,
+  type CharacterFilters,
+  type CharacterScope,
+} from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { CharacterCard, CharacterForm } from '../components/CharacterCard'
 import { EmptyState } from '../components/ui'
 
 export function Characters() {
   const { data, saveCharacter } = useStudio()
-  const [status, setStatus] = useState<CharacterStatus>('preparing')
+  const [status, setStatus] = useState<CharacterScope>('preparing')
   const [genders, setGenders] = useState<Gender[]>([])
   const [missingShopping, setMissingShopping] = useState(false)
   const [missingHandmade, setMissingHandmade] = useState(false)
@@ -19,13 +29,12 @@ export function Characters() {
   const [openedId, setOpenedId] = useState<string | null>(null)
   const [year, setYear] = useState<'all' | 'unset' | string>('all')
 
-  const filters = { genders, missingShopping, missingHandmade, collabOnly }
+  const filters: CharacterFilters = { genders, missingShopping, missingHandmade, collabOnly }
   const inYear = data.characters.filter((character) => matchesPlanYear(character, year))
-  const visible = inYear
-    .filter((character) => character.status === status && matchesCharacterFilters(character, data.checklistItems, filters))
-    .sort(compareCharactersByPlan)
+  const listed = listedCharacters(data.characters, data.checklistItems, status, year, filters)
   const opened = data.characters.find((character) => character.id === openedId) ?? null
   const yearLabel = year === 'all' ? '全部年份' : year === 'unset' ? '待定' : year
+  const createStatus: CharacterStatus = status === 'all' ? 'preparing' : status
 
   function toggleGender(gender: Gender) {
     setGenders((current) => (current.includes(gender) ? current.filter((item) => item !== gender) : [...current, gender]))
@@ -33,9 +42,18 @@ export function Characters() {
 
   return (
     <>
-      <PageIntro title="角色管理中心" lede="由靈感到完結。角色名單只顯示目前狀態分頁的角色；年份篩選會一併生效，搜尋亦只在這批名稱裡找。每張卡片可以揀年份同月份，卡片同名單都由最近的年份月份排起，待定放在後面。點名稱打開完整卡片。" />
+      <PageIntro title="角色管理中心" lede="由靈感到完結。揀「全部」就一次過睇靈感池、籌備中、已出待出片同已完結。角色名單跟住目前嘅狀態、年份同篩選，搜尋只喺呢批名稱入面找。每張卡片可以揀年份同月份，卡片同名單都由最近的年份月份排起，待定放在後面。點名稱打開完整卡片。" />
       <YearSwitch year={year} onYear={setYear} characters={data.characters} />
       <div className="segment" role="tablist" aria-label="角色狀態">
+        <button
+          className={status === 'all' ? 'pill on' : 'pill'}
+          type="button"
+          role="tab"
+          aria-selected={status === 'all'}
+          onClick={() => setStatus('all')}
+        >
+          全部 All {inYear.length}
+        </button>
         {CHARACTER_STATUSES.map((item) => {
           const count = inYear.filter((character) => character.status === item.id).length
           return (
@@ -77,13 +95,14 @@ export function Characters() {
       {data.characters.length > 0 ? (
         <CharacterDirectory
           key={status}
-          characters={directoryForStatus(data.characters, status, year)}
-          status={status}
+          characters={listed}
+          view={status}
           yearLabel={yearLabel}
+          filters={filters}
           onOpen={setOpenedId}
         />
       ) : null}
-      {visible.length === 0 ? (
+      {listed.length === 0 ? (
         <EmptyState
           title="這格還是空白的"
           body={
@@ -93,12 +112,39 @@ export function Characters() {
                 ? '沒有待定年份的角色。可以改去全部，或在卡片上揀回待定。'
                 : year !== 'all'
                   ? '這一年未有符合的角色。可以改年份或清走篩選。'
-                  : '沒有符合篩選的角色。可以改狀態或清走篩選。'
+                  : status === 'all'
+                    ? '沒有符合篩選的角色。可以清走篩選。'
+                    : '沒有符合篩選的角色。可以改狀態或清走篩選。'
           }
         />
+      ) : status === 'all' ? (
+        <div className="status-groups">
+          {groupCharactersByStatus(listed).map((group) => {
+            const meta = CHARACTER_STATUSES.find((item) => item.id === group.status)
+            const label = meta?.label ?? group.status
+            const hint = meta?.hint ?? ''
+            return (
+              <section key={group.status} className="status-group" aria-label={`${label} ${hint}`}>
+                <h2 className="status-group-title">
+                  {label} <span className="muted">{hint}</span>
+                  <span className="tag">{group.characters.length}</span>
+                </h2>
+                {group.characters.length === 0 ? (
+                  <p className="muted">這格未有符合的角色。</p>
+                ) : (
+                  <div className="card-grid">
+                    {group.characters.map((character) => (
+                      <CharacterCard key={character.id} character={character} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
       ) : (
         <div className="card-grid">
-          {visible.map((character) => (
+          {listed.map((character) => (
             <CharacterCard key={character.id} character={character} />
           ))}
         </div>
@@ -106,7 +152,7 @@ export function Characters() {
       {creating ? (
         <CharacterForm
           title="新增角色"
-          initial={{ name: '', series: '', version: '', gender: 'female', status, expectedMonth: '', planYear: String(hkYear()), venue: '', isCollab: false }}
+          initial={{ name: '', series: '', version: '', gender: 'female', status: createStatus, expectedMonth: '', planYear: String(hkYear()), venue: '', isCollab: false }}
           onClose={() => setCreating(false)}
           onSubmit={async (draft) => {
             await saveCharacter(draft)
@@ -153,31 +199,25 @@ function YearSwitch({
 
 function CharacterDirectory({
   characters,
-  status,
+  view,
   yearLabel,
+  filters,
   onOpen,
 }: {
   characters: Character[]
-  status: CharacterStatus
+  view: CharacterScope
   yearLabel: string
+  filters: CharacterFilters
   onOpen: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
-  const needle = query.trim().toLocaleLowerCase('zh-Hant')
-  const label = statusLabel(status)
-  const hint = CHARACTER_STATUSES.find((item) => item.id === status)?.hint ?? ''
-  const listed = characters.filter((character) => {
-    if (!needle) return true
-    const haystack = `${character.name} ${character.version} ${label} ${planWhenLabel(character)}`.toLocaleLowerCase('zh-Hant')
-    return haystack.includes(needle)
-  })
+  const matched = characters.filter((character) => matchesDirectoryQuery(character, query))
+  const groups = groupCharactersByStatus(matched).filter((group) => group.characters.length > 0)
 
   return (
     <section className="directory" aria-label="角色名單">
       <h2 className="directory-title">角色名單</h2>
-      <p className="muted directory-lede">
-        {label} {hint} · {yearLabel} · {characters.length} 個角色，由最近的年份月份開始。點名稱打開卡片。
-      </p>
+      <p className="muted directory-lede">{directoryLede(view, yearLabel, filters, characters.length)}</p>
       <label className="field">
         <span>搜尋名稱或版本</span>
         <input
@@ -188,28 +228,47 @@ function CharacterDirectory({
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
-      {listed.length === 0 ? (
+      {groups.length === 0 ? (
         <p className="muted">沒有符合的角色。</p>
       ) : (
         <div className="directory-scroll">
-          <section className="directory-group" aria-label={label}>
-            <h3>{label}</h3>
-            <ul className="directory-list">
-              {listed.map((character) => (
-                <li key={character.id}>
-                  <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
-                    <span className="directory-name">{characterLabel(character)}</span>
-                    <span className="tag">{planWhenLabel(character)}</span>
-                    <span className="tag">{label}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {groups.map((group) => {
+            const label = statusLabel(group.status)
+            return (
+              <section key={group.status} className="directory-group" aria-label={label}>
+                <h3>
+                  {label} {CHARACTER_STATUSES.find((item) => item.id === group.status)?.hint}
+                </h3>
+                <ul className="directory-list">
+                  {group.characters.map((character) => (
+                    <li key={character.id}>
+                      <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
+                        <span className="directory-name">{characterLabel(character)}</span>
+                        <span className="tag">{planWhenLabel(character)}</span>
+                        <span className="tag">{label}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })}
         </div>
       )}
     </section>
   )
+}
+
+function directoryLede(view: CharacterScope, yearLabel: string, filters: CharacterFilters, count: number): string {
+  const scope =
+    view === 'all' ? '全部' : `${statusLabel(view)} ${CHARACTER_STATUSES.find((item) => item.id === view)?.hint ?? ''}`
+  const parts = [scope, yearLabel]
+  if (filters.genders.length === 1) parts.push(filters.genders[0] === 'female' ? 'Female' : 'Male')
+  else if (filters.genders.length > 1) parts.push('Female · Male')
+  if (filters.missingShopping) parts.push('尚欠購物')
+  if (filters.missingHandmade) parts.push('尚欠手作/整毛')
+  if (filters.collabOnly) parts.push('雙人合作')
+  return `${parts.join(' · ')} · ${count} 個角色，由最近的年份月份開始。點名稱打開卡片。`
 }
 
 function CharacterSheet({ character, onClose }: { character: Character; onClose: () => void }) {
