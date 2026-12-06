@@ -13,7 +13,7 @@ import type {
 
 export type DataKey = keyof AppData
 import { CHARACTER_STATUSES, DEFAULT_IG_TARGET } from './constants'
-import { hkDate, lensExpiry } from './dates'
+import { formatDisplayDate, hkDate, lensExpiry } from './dates'
 
 export interface CharacterFilters {
   genders: Array<Character['gender']>
@@ -92,6 +92,70 @@ export function matchesPostList(post: Pick<IgPost, 'status'>, filter: 'all' | 'u
 export function statusForListState(next: 'unpublished' | 'published', current: IgStatus): IgStatus {
   if (next === 'published') return 'published'
   return current === 'published' ? 'unshot' : current
+}
+
+export interface PostListWhen {
+  label: string
+  /** Year × 100 + month. Null when the row sorts after every dated post. */
+  rank: number | null
+}
+
+/**
+ * Date on a 出 post 清單 row.
+ * A linked character uses the card’s 出 cos year and month, including a year with no month.
+ * A 待定 card stays undated even if the post has a publish date.
+ * An unlinked published post falls back to publishedOn. Anything still undated sorts last.
+ */
+export function postListWhen(
+  post: Pick<IgPost, 'characterId' | 'status' | 'publishedOn'>,
+  characters: Pick<Character, 'id' | 'planYear' | 'expectedMonth'>[],
+): PostListWhen {
+  if (post.characterId) {
+    const character = characters.find((item) => item.id === post.characterId)
+    if (character) {
+      const rank = planTimeRank(character)
+      if (rank === null) return { label: '待定', rank: null }
+      return { label: planWhenLabel(character), rank }
+    }
+  }
+  if (isPublishedPost(post)) {
+    const published = publishWhen(post.publishedOn)
+    if (published) return published
+  }
+  return { label: '待定', rank: null }
+}
+
+export function sortedIgPosts(
+  posts: IgPost[],
+  characters: Pick<Character, 'id' | 'planYear' | 'expectedMonth'>[],
+  filter: 'all' | 'unpublished' | 'published',
+): IgPost[] {
+  return posts
+    .filter((post) => matchesPostList(post, filter))
+    .slice()
+    .sort((left, right) => comparePostsByCosDate(left, right, characters))
+}
+
+function publishWhen(publishedOn: string): PostListWhen | null {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(publishedOn.trim())
+  if (!match) return null
+  return { label: formatDisplayDate(`${match[1]}-${match[2]}-${match[3]}`), rank: Number(match[1]) * 100 + Number(match[2]) }
+}
+
+function comparePostsByCosDate(
+  left: Pick<IgPost, 'id' | 'title' | 'characterId' | 'status' | 'publishedOn'>,
+  right: Pick<IgPost, 'id' | 'title' | 'characterId' | 'status' | 'publishedOn'>,
+  characters: Pick<Character, 'id' | 'planYear' | 'expectedMonth'>[],
+): number {
+  const leftWhen = postListWhen(left, characters)
+  const rightWhen = postListWhen(right, characters)
+  const leftDated = leftWhen.rank !== null
+  const rightDated = rightWhen.rank !== null
+  if (leftDated !== rightDated) return leftDated ? -1 : 1
+  if (leftWhen.rank !== null && rightWhen.rank !== null && leftWhen.rank !== rightWhen.rank) {
+    return rightWhen.rank - leftWhen.rank
+  }
+  return left.title.localeCompare(right.title, 'zh-Hant') || left.id.localeCompare(right.id)
 }
 
 export function isPlanYear(value: string): boolean {
@@ -295,6 +359,45 @@ export function directoryForStatus(
   return directoryCharacters(
     characters.filter((character) => character.status === status && matchesPlanYear(character, year)),
   )
+}
+
+export type CharacterScope = Character['status'] | 'all'
+
+/** Characters for the card grid and 角色名單: status (or every status), year, and the capsules. */
+export function listedCharacters(
+  characters: Character[],
+  items: ChecklistItem[],
+  scope: CharacterScope,
+  year: 'all' | 'unset' | string,
+  filters: CharacterFilters,
+): Character[] {
+  return characters
+    .filter(
+      (character) =>
+        (scope === 'all' || character.status === scope) &&
+        matchesPlanYear(character, year) &&
+        matchesCharacterFilters(character, items, filters),
+    )
+    .sort(compareCharactersByPlan)
+}
+
+export function groupCharactersByStatus(
+  characters: Character[],
+): { status: Character['status']; characters: Character[] }[] {
+  return CHARACTER_STATUSES.map((item) => ({
+    status: item.id,
+    characters: characters.filter((character) => character.status === item.id).sort(compareCharactersByPlan),
+  }))
+}
+
+export function matchesDirectoryQuery(character: Pick<Character, 'name' | 'version' | 'status' | 'planYear' | 'expectedMonth'>, query: string): boolean {
+  const needle = query.trim().toLocaleLowerCase('zh-Hant')
+  if (!needle) return true
+  const status = CHARACTER_STATUSES.find((item) => item.id === character.status)
+  const haystack = `${character.name} ${character.version} ${status?.label ?? ''} ${status?.hint ?? ''} ${planWhenLabel(character)}`.toLocaleLowerCase(
+    'zh-Hant',
+  )
+  return haystack.includes(needle)
 }
 
 export function assetsForCharacter(assets: IgAsset[], characterId: string): IgAsset[] {

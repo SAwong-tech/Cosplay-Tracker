@@ -8,15 +8,20 @@ import {
   directoryForStatus,
   emptyData,
   goalForYear,
+  groupCharactersByStatus,
+  listedCharacters,
   matchesCharacterFilters,
+  matchesDirectoryQuery,
   prepChecklist,
   prepPercent,
   matchesPlanYear,
   matchesPostList,
   planYearChoices,
+  postListWhen,
   publishedInYear,
   resolvePlanYear,
   sortedCharacters,
+  sortedIgPosts,
   statusForListState,
   withoutCharacter,
 } from './domain'
@@ -338,6 +343,188 @@ describe('prep, filters, and the yearly IG goal', () => {
     expect(next.characters).toHaveLength(0)
     expect(next.checklistItems).toHaveLength(0)
     expect(next.igPosts[0]?.characterId).toBeNull()
+  })
+
+  it('sorts 出 post 清單 by the character 出 cos date, then title', () => {
+    const december = character({ id: '22222222-2222-7222-8222-222222222222', name: '刻晴', planYear: '2026', expectedMonth: '2026-12' })
+    const march = character({ id: '33333333-3333-7333-8333-333333333333', name: '甘雨', planYear: '2026', expectedMonth: '2026-03' })
+    const yearOnly = character({ id: '44444444-4444-7444-8444-444444444444', name: '胡桃', planYear: '2026', expectedMonth: '' })
+    const older = character({ id: '55555555-5555-7555-8555-555555555555', name: '雷電將軍', planYear: '2025', expectedMonth: '2025-12' })
+    const undecided = character({ id: '66666666-6666-7666-8666-666666666666', name: '申鶴', planYear: '', expectedMonth: '' })
+    const characters = [march, december, yearOnly, older, undecided]
+    const posts = [
+      post({ id: 'post-march', title: '三月', characterId: march.id, updatedAt: '2026-12-01T00:00:00.000Z' }),
+      post({ id: 'post-dec-late', title: '十二月', characterId: december.id, updatedAt: '2026-01-01T00:00:00.000Z' }),
+      post({ id: 'post-dec-early', title: '乙同月', characterId: december.id, updatedAt: '2026-11-01T00:00:00.000Z', status: 'published', publishedOn: '2027-06-01' }),
+      post({ id: 'post-year', title: '只有年', characterId: yearOnly.id }),
+      post({ id: 'post-old', title: '舊年', characterId: older.id }),
+      post({ id: 'post-open', title: '待定角色', characterId: undecided.id, status: 'published', publishedOn: '2026-12-20' }),
+      post({ id: 'post-collab', title: '合作已出', characterId: null, status: 'published', publishedOn: '2026-11-02' }),
+      post({ id: 'post-draft-dated', title: '未出但有日期', characterId: null, status: 'draft', publishedOn: '2028-01-01' }),
+      post({ id: 'post-bare', title: '合作未出', characterId: null, status: 'unshot', publishedOn: '' }),
+      post({ id: 'post-published-blank', title: '已出冇日期', characterId: null, status: 'published', publishedOn: '' }),
+      post({ id: 'post-missing', title: '失聯已出', characterId: '99999999-9999-7999-8999-999999999999', status: 'published', publishedOn: '2027-01-04' }),
+      post({ id: 'post-same-b', title: '同題', characterId: december.id }),
+      post({ id: 'post-same-a', title: '同題', characterId: december.id }),
+    ]
+    const sorted = sortedIgPosts(posts, characters, 'all')
+    expect(sorted.map((item) => item.id)).toEqual([
+      'post-missing',
+      'post-dec-early',
+      'post-dec-late',
+      'post-same-a',
+      'post-same-b',
+      'post-collab',
+      'post-march',
+      'post-year',
+      'post-old',
+      'post-published-blank',
+      'post-draft-dated',
+      'post-bare',
+      'post-open',
+    ])
+    expect(postListWhen(posts[2]!, characters)).toEqual({ label: '2026年12月', rank: 202612 })
+    expect(postListWhen(posts[1]!, characters).label).toBe('2026年12月')
+    expect(postListWhen(posts[3]!, characters)).toEqual({ label: '2026年 · 未定期份', rank: 202600 })
+    expect(postListWhen(posts[5]!, characters)).toEqual({ label: '待定', rank: null })
+    expect(postListWhen(posts[6]!, characters)).toEqual({ label: '2026年11月2日', rank: 202611 })
+    expect(postListWhen(posts[7]!, characters)).toEqual({ label: '待定', rank: null })
+    expect(postListWhen(posts[8]!, characters)).toEqual({ label: '待定', rank: null })
+    expect(postListWhen(posts[9]!, characters)).toEqual({ label: '待定', rank: null })
+    expect(postListWhen(posts[10]!, characters)).toEqual({ label: '2027年1月4日', rank: 202701 })
+    const unpublished = sortedIgPosts(posts, characters, 'unpublished')
+    expect(unpublished.map((item) => item.id)).toEqual([
+      'post-dec-late',
+      'post-same-a',
+      'post-same-b',
+      'post-march',
+      'post-year',
+      'post-old',
+      'post-draft-dated',
+      'post-bare',
+    ])
+    expect(sortedIgPosts(posts, characters, 'published').map((item) => item.id)).toEqual([
+      'post-missing',
+      'post-dec-early',
+      'post-collab',
+      'post-published-blank',
+      'post-open',
+    ])
+  })
+
+  it('groups every status for the All tab and keeps filters on the name list', () => {
+    const wishLate = character({
+      id: '22222222-2222-7222-8222-222222222222',
+      name: '刻晴',
+      version: '',
+      status: 'wishlist',
+      gender: 'female',
+      planYear: '2026',
+      expectedMonth: '2026-12',
+    })
+    const wishEarly = character({
+      id: '33333333-3333-7333-8333-333333333333',
+      name: '甘雨',
+      version: '私服',
+      status: 'wishlist',
+      gender: 'female',
+      planYear: '2026',
+      expectedMonth: '2026-01',
+    })
+    const wishMale = character({
+      id: '44444444-4444-7444-8444-444444444444',
+      name: '鍾離',
+      version: '',
+      status: 'wishlist',
+      gender: 'male',
+      planYear: '2026',
+      expectedMonth: '2026-08',
+      isCollab: true,
+    })
+    const preparing = character({
+      id: '55555555-5555-7555-8555-555555555555',
+      name: '胡桃',
+      version: '',
+      status: 'preparing',
+      gender: 'female',
+      planYear: '2026',
+      expectedMonth: '2026-03',
+    })
+    const preparingDone = character({
+      id: '66666666-6666-7666-8666-666666666666',
+      name: '雷電將軍',
+      version: '',
+      status: 'preparing',
+      gender: 'female',
+      planYear: '2026',
+      expectedMonth: '2026-09',
+    })
+    const cosplayed = character({
+      id: '77777777-7777-7777-8777-777777777777',
+      name: '宵宮',
+      version: '',
+      status: 'cosplayed',
+      gender: 'female',
+      planYear: '2025',
+      expectedMonth: '2025-11',
+    })
+    const archived = character({
+      id: '88888888-8888-7888-8888-888888888888',
+      name: '申鶴',
+      version: '',
+      status: 'archived',
+      gender: 'male',
+      planYear: '',
+      expectedMonth: '',
+    })
+    const archivedYear = character({
+      id: '99999999-9999-7999-8999-999999999999',
+      name: '八重神子',
+      version: '古風',
+      status: 'archived',
+      gender: 'female',
+      planYear: '2024',
+      expectedMonth: '2024-08',
+    })
+    const rows = [archived, preparingDone, wishMale, cosplayed, wishEarly, preparing, archivedYear, wishLate]
+    const items = [
+      item({ id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa', characterId: preparing.id, listType: 'shopping', done: false }),
+      item({ id: 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb', characterId: preparingDone.id, listType: 'shopping', done: true }),
+      item({ id: 'cccccccc-cccc-7ccc-8ccc-cccccccccccc', characterId: wishLate.id, listType: 'handmade', category: 'wig', done: false }),
+      item({ id: 'dddddddd-dddd-7ddd-8ddd-dddddddddddd', characterId: wishEarly.id, listType: 'handmade', category: 'craft', done: true }),
+    ]
+    const openFilters = blankFilters({})
+    const groups = groupCharactersByStatus(listedCharacters(rows, items, 'all', 'all', openFilters))
+    expect(groups.map((group) => group.status)).toEqual(['wishlist', 'preparing', 'cosplayed', 'archived'])
+    expect(groups.map((group) => group.characters.map((character) => character.name))).toEqual([
+      ['刻晴', '鍾離', '甘雨'],
+      ['雷電將軍', '胡桃'],
+      ['宵宮'],
+      ['八重神子', '申鶴'],
+    ])
+    expect(listedCharacters(rows, items, 'wishlist', 'all', blankFilters({ genders: ['female'] })).map((character) => character.name)).toEqual([
+      '刻晴',
+      '甘雨',
+    ])
+    expect(listedCharacters(rows, items, 'preparing', 'all', blankFilters({ missingShopping: true })).map((character) => character.name)).toEqual([
+      '胡桃',
+    ])
+    expect(listedCharacters(rows, items, 'wishlist', 'all', blankFilters({ missingHandmade: true })).map((character) => character.name)).toEqual([
+      '刻晴',
+    ])
+    expect(listedCharacters(rows, items, 'all', 'all', blankFilters({ collabOnly: true })).map((character) => character.name)).toEqual(['鍾離'])
+    expect(listedCharacters(rows, items, 'archived', '2024', openFilters).map((character) => character.name)).toEqual(['八重神子'])
+    expect(listedCharacters(rows, items, 'archived', 'unset', openFilters).map((character) => character.name)).toEqual(['申鶴'])
+    const females = listedCharacters(rows, items, 'all', 'all', blankFilters({ genders: ['female'] }))
+    expect(groupCharactersByStatus(females).map((group) => group.characters.map((character) => character.name))).toEqual([
+      ['刻晴', '甘雨'],
+      ['雷電將軍', '胡桃'],
+      ['宵宮'],
+      ['八重神子'],
+    ])
+    expect(females.filter((character) => matchesDirectoryQuery(character, '鍾離'))).toEqual([])
+    expect(females.filter((character) => matchesDirectoryQuery(character, '甘雨')).map((character) => character.name)).toEqual(['甘雨'])
+    expect(sortedCharacters([wishLate, wishEarly]).map((character) => character.name)).toEqual(['甘雨', '刻晴'])
   })
 
   it('creates uuid v7 ids', () => {
