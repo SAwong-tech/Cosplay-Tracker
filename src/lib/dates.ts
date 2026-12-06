@@ -22,6 +22,50 @@ export function hkMonth(date = new Date()): string {
   return hkDate(date).slice(0, 7)
 }
 
+/** Shown when a handmade month cannot be stored as null or YYYY-MM. */
+export const SCHEDULE_MONTH_ERROR = '整毛月份要係 YYYY-MM（例如 2026-12），或者留空。'
+
+const SCHEDULE_MONTH_PATTERN = /^(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?$/
+
+/**
+ * checklist_items.schedule_month allows null or YYYY-MM.
+ * Trim, blank → null, YYYY-MM-DD or an unpadded month → YYYY-MM.
+ * Anything else throws SCHEDULE_MONTH_ERROR instead of reaching Postgres.
+ */
+export function normalizeScheduleMonth(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const match = SCHEDULE_MONTH_PATTERN.exec(trimmed)
+  if (!match) throw new Error(SCHEDULE_MONTH_ERROR)
+  const month = Number(match[2])
+  if (month < 1 || month > 12) throw new Error(SCHEDULE_MONTH_ERROR)
+  if (match[3] !== undefined) {
+    const day = Number(match[3])
+    if (day < 1 || day > 31) throw new Error(SCHEDULE_MONTH_ERROR)
+  }
+  return `${match[1]}-${String(month).padStart(2, '0')}`
+}
+
+/** A month control sometimes yields a full date. Rewrite only that, so partial typing still works. */
+export function monthControlValue(value: string): string {
+  const trimmed = value.trim()
+  if (!/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(trimmed)) return value
+  try {
+    return normalizeScheduleMonth(trimmed) ?? ''
+  } catch {
+    return value
+  }
+}
+
+/** Commit a month field: valid text becomes YYYY-MM, blank becomes empty, invalid text stays. */
+export function monthFieldValue(value: string): string {
+  try {
+    return normalizeScheduleMonth(value) ?? ''
+  } catch {
+    return value
+  }
+}
+
 export function dayOfMonth(isoDate: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
   if (!match) return 0

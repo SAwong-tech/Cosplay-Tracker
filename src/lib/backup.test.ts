@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mergeData, parseBackup, serializeBackup } from './backup'
 import { emptyData, publishedInYear } from './domain'
 import { isUuid } from './id'
+import { checklistToDb } from './mappers'
 import type { AppData, Character } from '../types'
 
 describe('JSON backup and character-list import', () => {
@@ -321,6 +322,26 @@ describe('JSON backup and character-list import', () => {
     ])
   })
 
+  it('normalizes handmade months on import so a cloud upload can satisfy the check', () => {
+    const parsed = parseBackup(
+      JSON.stringify({
+        characters: [],
+        checklistItems: [
+          handmade('修剪', '2026-12-06'),
+          handmade('染色', '2026-6'),
+          handmade('亂寫', '下個月'),
+        ],
+      }),
+    )
+    expect(parsed.checklistItems.map((item) => [item.label, item.scheduleMonth])).toEqual([
+      ['修剪', '2026-12'],
+      ['染色', '2026-06'],
+      ['亂寫', ''],
+    ])
+    const userId = '99999999-9999-7999-8999-999999999999'
+    expect(parsed.checklistItems.map((item) => checklistToDb(item, userId).schedule_month)).toEqual(['2026-12', '2026-06', null])
+  })
+
   it('keeps the newer row when merging and rejects invalid JSON', () => {
     const older = emptyData()
     const newer = emptyData()
@@ -382,6 +403,20 @@ describe('JSON backup and character-list import', () => {
     expect(again.lensPhotos.map((photo) => photo.label)).toEqual(['訂單'])
   })
 })
+
+function handmade(label: string, scheduleMonth: string) {
+  return {
+    id: label,
+    characterId: null,
+    listType: 'handmade',
+    category: 'wig',
+    label,
+    done: false,
+    scheduleMonth,
+    priority: 2,
+    sortOrder: 1,
+  }
+}
 
 function lens(updatedAt: string, colour: string): AppData['lenses'][number] {
   return {

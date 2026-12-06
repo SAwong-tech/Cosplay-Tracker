@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SCHEDULE_MONTH_ERROR } from './dates'
 import { characterFromDb, characterToDb, checklistFromDb, checklistToDb, postFromDb, postToDb } from './mappers'
 import type { ChecklistItem, IgPost } from '../types'
 
@@ -77,6 +78,37 @@ describe('checklist mapping', () => {
 
     const shopping = checklistToDb(checklist({ listType: 'shopping', category: 'costume', label: '外套' }), userId)
     expect(checklistFromDb(shopping).listType).toBe('shopping')
+  })
+
+  it('normalizes handmade months and still drops months on shopping and publish', () => {
+    const handmade = checklistToDb(
+      checklist({ listType: 'handmade', category: 'wig', label: '修剪', scheduleMonth: '2026-12-06' }),
+      userId,
+    )
+    expect(handmade.schedule_month).toBe('2026-12')
+    expect(checklistFromDb(handmade)).toMatchObject({ listType: 'handmade', category: 'wig', scheduleMonth: '2026-12' })
+    expect(
+      checklistToDb(checklist({ listType: 'handmade', category: 'wig', scheduleMonth: ' 2026-6 ' }), userId).schedule_month,
+    ).toBe('2026-06')
+    expect(
+      checklistToDb(checklist({ listType: 'handmade', category: 'craft', label: '手作', scheduleMonth: '   ' }), userId)
+        .schedule_month,
+    ).toBeNull()
+
+    const publish = checklistToDb(
+      checklist({ listType: 'publish', category: 'look', label: '撐傘', done: true, scheduleMonth: '2026-12-06' }),
+      userId,
+    )
+    expect(publish).toMatchObject({ list_type: 'publish', category: 'look', label: '撐傘', done: true, schedule_month: null })
+    const wigShopping = checklistToDb(
+      checklist({ listType: 'shopping', category: 'wig', label: 'Wig', scheduleMonth: 'not-a-month' }),
+      userId,
+    )
+    expect(wigShopping).toMatchObject({ list_type: 'shopping', category: 'wig', label: 'Wig', schedule_month: null })
+
+    expect(() =>
+      checklistToDb(checklist({ listType: 'handmade', category: 'wig', scheduleMonth: '下個月' }), userId),
+    ).toThrow(SCHEDULE_MONTH_ERROR)
   })
 })
 

@@ -1,5 +1,8 @@
+import { SCHEDULE_MONTH_ERROR } from './dates'
+
 export function describeError(error: unknown, fallback = '同步未完成。'): string {
   const message = readMessage(error)
+  if (/checklist_items_shape_chk/.test(errorText(error))) return SCHEDULE_MONTH_ERROR
   if (/invalid login credentials/i.test(message)) return '電郵或密碼不正確。'
   if (/email not confirmed/i.test(message)) return '請先到信箱確認電郵，然後再登入。'
   if (/already registered|already been registered/i.test(message)) return '此電郵已註冊，請直接登入。'
@@ -25,4 +28,12 @@ function readMessage(error: unknown): string {
     return error.message
   }
   return ''
+}
+
+function errorText(error: unknown): string {
+  const message = readMessage(error)
+  if (typeof error !== 'object' || error === null) return message
+  const details = 'details' in error && typeof error.details === 'string' ? error.details : ''
+  const hint = 'hint' in error && typeof error.hint === 'string' ? error.hint : ''
+  return `${message}\n${details}\n${hint}`
 }

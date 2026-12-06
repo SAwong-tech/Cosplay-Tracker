@@ -18,6 +18,7 @@ import type {
   ShoppingCategory,
 } from '../types'
 import { CONTENT_TYPE_IDS, DEFAULT_IG_TARGET } from './constants'
+import { normalizeScheduleMonth } from './dates'
 import { emptyData, resolvePlanYear } from './domain'
 import { createId, isUuid, nowIso } from './id'
 
@@ -515,11 +516,17 @@ function parseBool(value: unknown): boolean {
 }
 
 function parseMonth(value: unknown): string {
-  const match = /^(\d{4})[-/.](\d{1,2})/.exec(text(value))
-  if (!match) return ''
-  const month = Number(match[2])
-  if (month < 1 || month > 12) return ''
-  return `${match[1]}-${String(month).padStart(2, '0')}`
+  const raw = text(value)
+  if (!raw) return ''
+  try {
+    return normalizeScheduleMonth(raw) ?? ''
+  } catch {
+    const match = /^(\d{4})[-/.](\d{1,2})/.exec(raw)
+    if (!match) return ''
+    const month = Number(match[2])
+    if (month < 1 || month > 12) return ''
+    return `${match[1]}-${String(month).padStart(2, '0')}`
+  }
 }
 
 function parseDate(value: unknown): string {
