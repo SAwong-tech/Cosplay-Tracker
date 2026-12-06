@@ -13,6 +13,7 @@ import type {
 } from '../types'
 import { DEFAULT_REMINDER_PREFS } from './constants'
 import { CONTENT_TYPE_IDS } from './constants'
+import { normalizeScheduleMonth } from './dates'
 import { isPlanYear, resolvePlanYear } from './domain'
 
 export type DbRow = Record<string, unknown>
@@ -122,7 +123,7 @@ export function checklistToDb(row: ChecklistItem, userId: string): DbRow {
     category: row.category,
     label: row.label,
     done: row.done,
-    schedule_month: row.listType === 'handmade' ? nullable(row.scheduleMonth) : null,
+    schedule_month: row.listType === 'handmade' ? normalizeScheduleMonth(row.scheduleMonth) : null,
     priority: row.priority,
     sort_order: row.sortOrder,
     created_at: row.createdAt,

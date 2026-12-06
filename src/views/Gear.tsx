@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
 import type { Lens, LensCondition, TabId } from '../types'
 import { LENS_CONDITIONS, LENS_CYCLES, conditionLabel, cycleLabel, priorityLabel } from '../lib/constants'
-import { countdownLabel, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, hkMonth, knownCycle, lensExpiry, shiftMonth } from '../lib/dates'
+import { countdownLabel, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, hkMonth, knownCycle, lensExpiry, monthControlValue, monthFieldValue, shiftMonth } from '../lib/dates'
 import { characterLabel, characterName, compareLenses, isWigTask, sortedCharacters, sortWigTasks } from '../lib/domain'
 import { lensCheckAnchor, lensCheckDue, nextLensCheck, type StudioReminder } from '../lib/reminders'
 import { PageIntro } from '../components/Layout'
@@ -120,7 +120,13 @@ export function Gear({
         <button className="btn quiet" type="button" onClick={() => setMonth((value) => shiftMonth(value, -1))}>上一月</button>
         <strong>{formatDisplayMonth(month)}</strong>
         <button className="btn quiet" type="button" onClick={() => setMonth((value) => shiftMonth(value, 1))}>下一月</button>
-        <input type="month" aria-label="整毛月份" value={month} onChange={(event) => setMonth(event.target.value)} />
+        <input
+          type="month"
+          aria-label="整毛月份"
+          value={month}
+          onChange={(event) => setMonth(monthControlValue(event.target.value))}
+          onBlur={(event) => setMonth(monthFieldValue(event.target.value))}
+        />
       </div>
       <WigForm month={month} />
       {scheduled.length === 0 ? <p className="muted">這個月未有整毛項目。</p> : null}

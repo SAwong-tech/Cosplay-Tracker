@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterDraft, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
 import { HANDMADE_CATEGORIES, PLAN_MONTHS, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
-import { hkMonth, hkYear } from '../lib/dates'
+import { hkMonth, hkYear, monthControlValue, monthFieldValue } from '../lib/dates'
 import { monthYear, planMonth, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
 import { messageOf, ProgressBar, useConfirm } from './ui'
 
@@ -112,7 +112,7 @@ function ChecklistBlock({
 }) {
   const [label, setLabel] = useState('')
   const [category, setCategory] = useState(kind === 'shopping' ? 'costume' : 'craft')
-  const [month, setMonth] = useState(character.expectedMonth || hkMonth())
+  const [month, setMonth] = useState(() => monthFieldValue(character.expectedMonth || hkMonth()))
   const [priority, setPriority] = useState(2)
   const [error, setError] = useState<string | null>(null)
 
@@ -223,7 +223,13 @@ function ChecklistBlock({
           />
           {kind === 'handmade' && category === 'wig' ? (
             <>
-              <input type="month" value={month} aria-label="整毛月份" onChange={(event) => setMonth(event.target.value)} />
+              <input
+                type="month"
+                value={month}
+                aria-label="整毛月份"
+                onChange={(event) => setMonth(monthControlValue(event.target.value))}
+                onBlur={(event) => setMonth(monthFieldValue(event.target.value))}
+              />
               <select value={priority} aria-label="優先" onChange={(event) => setPriority(Number(event.target.value))}>
                 <option value={1}>高</option>
                 <option value={2}>中</option>

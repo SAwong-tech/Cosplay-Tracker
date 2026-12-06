@@ -23,7 +23,7 @@ import type {
 } from '../types'
 import { mergeData, parseBackup, readReminderPrefs, serializeBackup } from '../lib/backup'
 import { LENS_BUCKET, STORAGE_BUCKET } from '../lib/constants'
-import { diffDays, hkDate } from '../lib/dates'
+import { diffDays, hkDate, normalizeScheduleMonth, SCHEDULE_MONTH_ERROR } from '../lib/dates'
 import {
   countRecords,
   deleteInData,
@@ -321,6 +321,16 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (draft.listType === 'handmade' && !['craft', 'wig'].includes(draft.category)) {
       throw new Error('手作分類需要是手作或整毛。')
     }
+    let scheduleMonth = ''
+    if (draft.listType === 'handmade') {
+      try {
+        scheduleMonth = normalizeScheduleMonth(draft.scheduleMonth) ?? ''
+      } catch (error) {
+        const message = error instanceof Error && error.message ? error.message : SCHEDULE_MONTH_ERROR
+        setSyncError(message)
+        throw new Error(message)
+      }
+    }
     const now = nowIso()
     const siblings = dataRef.current.checklistItems.filter(
       (item) => item.characterId === draft.characterId && item.listType === draft.listType,
@@ -333,13 +343,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       category: draft.listType === 'publish' ? 'look' : draft.category,
       label,
       done: draft.done,
-      scheduleMonth: draft.listType === 'handmade' ? draft.scheduleMonth : '',
+      scheduleMonth,
       priority: draft.listType === 'publish' ? 2 : draft.priority <= 1 ? 1 : draft.priority >= 3 ? 3 : 2,
       sortOrder,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     }
     await commit('checklistItems', 'upsert', row)
+    setSyncError((current) => (current === SCHEDULE_MONTH_ERROR ? null : current))
   }
 
   async function savePost(draft: PostDraft, existing?: IgPost) {
