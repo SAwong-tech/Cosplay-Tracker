@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_REMINDER_PREFS } from './constants'
 import { emptyData } from './domain'
 import { bundlePush, collectReminders, lensCheckDue, type ReminderSnapshot } from './reminders'
-import type { Appearance, ChecklistItem, Lens, ReminderPrefs } from '../types'
+import type { Character, ChecklistItem, Lens, ReminderPrefs } from '../types'
 
 const today = '2026-12-01'
 
@@ -21,14 +21,20 @@ function lens(partial: Partial<Lens> = {}): Lens {
   }
 }
 
-function appearance(partial: Partial<Appearance> = {}): Appearance {
+function role(partial: Partial<Character> = {}): Character {
   return {
     id: 'cccccccc-cccc-7ccc-8ccc-cccccccccccc',
-    characterId: null,
-    title: 'C3',
-    eventDate: '2026-12-08',
+    name: '甘雨',
+    series: '原神',
+    version: '私服',
+    gender: 'female',
+    status: 'preparing',
+    expectedMonth: '2026-12',
+    planYear: '2026',
+    planDay: '8',
+    driveUrl: '',
     venue: '灣仔',
-    notes: '',
+    isCollab: false,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
     ...partial,
@@ -57,7 +63,7 @@ function snapshot(partial: Partial<ReminderSnapshot> = {}, prefs: Partial<Remind
   return {
     today,
     lenses: data.lenses,
-    appearances: data.appearances,
+    characters: data.characters,
     checklistItems: data.checklistItems,
     prefs: { ...DEFAULT_REMINDER_PREFS, ...prefs },
     ...partial,
@@ -84,7 +90,11 @@ describe('reminder rules', () => {
           lens({ id: '33333333-3333-7333-8333-333333333333', colour: '已乾', condition: 'dried', openedOn: '2026-10-01', cycleDays: 30 }),
           lens({ id: '44444444-4444-7444-8444-444444444444', colour: '未開', openedOn: '', lastCheckedOn: '', createdAt: '2026-11-01T02:00:00.000Z' }),
         ],
-        appearances: [appearance({ eventDate: '2026-12-05' }), appearance({ id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa', eventDate: '2026-12-20', title: '太遠' })],
+        characters: [
+          role({ planDay: '5' }),
+          role({ id: 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa', name: '太遠', version: '', planDay: '20' }),
+          role({ id: 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbc', name: '只有月份', version: '', planDay: '' }),
+        ],
         checklistItems: [wig(), wig({ id: 'eeeeeeee-eeee-7eee-8eee-eeeeeeeeeeee', listType: 'publish', category: 'look', label: '出片', scheduleMonth: '' })],
       }),
       'app',
@@ -102,7 +112,7 @@ describe('reminder rules', () => {
 
   it('sends push on the 7-day and 1-day marks, month start and mid-month, and once per check cycle', () => {
     const grey = lens({ lastCheckedOn: '2026-11-17', openedOn: '', cycleDays: 180 })
-    const week = collectReminders(snapshot({ lenses: [grey], appearances: [appearance({ eventDate: '2026-12-08' })], checklistItems: [wig()] }), 'push')
+    const week = collectReminders(snapshot({ lenses: [grey], characters: [role({ planDay: '8' })], checklistItems: [wig()] }), 'push')
     expect(week.map((item) => item.dedupeKey)).toEqual([
       `lens-check:${grey.id}:2026-11-17`,
       'appearance-week:cccccccc-cccc-7ccc-8ccc-cccccccccccc:2026-12-08',
@@ -110,7 +120,7 @@ describe('reminder rules', () => {
     ])
 
     const tomorrow = collectReminders(
-      snapshot({ today: '2026-12-07', appearances: [appearance({ eventDate: '2026-12-08' })], checklistItems: [wig({ done: true })] }),
+      snapshot({ today: '2026-12-07', characters: [role({ planDay: '8' })], checklistItems: [wig({ done: true })] }),
       'push',
     )
     expect(tomorrow.map((item) => item.title)).toEqual(['明日出角'])

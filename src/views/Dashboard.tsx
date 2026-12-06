@@ -1,25 +1,24 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
-import type { Appearance, TabId } from '../types'
+import type { TabId } from '../types'
 import { conditionLabel, cycleLabel } from '../lib/constants'
 import { countdownLabel, expiryState, formatDisplayDate, formatDisplayMonth, hkDate, hkMonth, hkYear, lensExpiry } from '../lib/dates'
 import {
-  characterLabel,
+  appearanceCountdown,
   characterName,
   compareLenses,
   goalForYear,
   isWigTask,
-  pastAppearances,
   publishedInYear,
-  sortedCharacters,
+  residualAppearances,
   sortWigTasks,
-  upcomingAppearances,
+  upcomingRoles,
 } from '../lib/domain'
 import { lensCheckDue, type StudioReminder } from '../lib/reminders'
 import { PageIntro } from '../components/Layout'
 import { LensCover } from '../components/LensMedia'
 import { ReminderBoard } from '../components/Reminders'
-import { EmptyState, Field, Modal, ProgressBar, cx, messageOf, useConfirm } from '../components/ui'
+import { EmptyState, Field, ProgressBar, cx, messageOf, useConfirm } from '../components/ui'
 
 export function Dashboard({
   onOpen,
@@ -28,7 +27,7 @@ export function Dashboard({
   onOpen: (tab: TabId, reminder?: StudioReminder) => void
   focus: { lensId: string; focus: '' | 'wig' | 'appearance' } | null
 }) {
-  const { data, saveGoal, saveChecklistItem, saveAppearance, deleteAppearance } = useStudio()
+  const { data, saveGoal, saveChecklistItem, deleteAppearance } = useStudio()
   const today = hkDate()
   const saved = goalForYear(data.goals, hkYear())
   const [year, setYear] = useState(saved.year)
@@ -39,10 +38,9 @@ export function Dashboard({
   const lenses = data.lenses.slice().sort((left, right) => compareLenses(left, right, today))
   const month = hkMonth()
   const wigs = sortWigTasks(data.checklistItems.filter((item) => isWigTask(item) && item.scheduleMonth === month))
-  const upcoming = upcomingAppearances(data.appearances, today)
-  const past = pastAppearances(data.appearances, today)
+  const upcoming = upcomingRoles(data.characters, today)
+  const residual = residualAppearances(data.appearances, data.characters)
   const { ask, dialog } = useConfirm()
-  const [editing, setEditing] = useState<Appearance | null | 'new'>(null)
   useEffect(() => {
     if (focus?.focus !== 'appearance') return
     document.getElementById('appearance-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -171,142 +169,54 @@ export function Dashboard({
           </div>
         </section>
 
-        <section className="card" id="appearance-board">
-          <div className="split">
+        <section className="span-2" id="appearance-board">
+          <div className="section-head">
             <h2>即將出角</h2>
-            <button className="btn quiet" type="button" onClick={() => setEditing('new')}>
-              新增
-            </button>
           </div>
-          {upcoming.length === 0 ? <p className="muted">未有未來的出角。</p> : null}
-          <div className="stack" style={{ marginTop: 10 }}>
-            {upcoming.map((item) => (
-              <AppearanceRow
-                key={item.id}
-                item={item}
-                name={characterName(data.characters, item.characterId)}
-                onEdit={() => setEditing(item)}
-                onDelete={() => ask('刪除出角？', '這筆行程會從儀表板移除。', () => deleteAppearance(item.id))}
-              />
-            ))}
-          </div>
-          {past.length > 0 ? (
+          <p className="muted">角色卡寫低年份、月份同日子之後，就會自動出現。過去嘅日子唔會留喺呢度。</p>
+          {upcoming.length === 0 ? <p className="muted">未有已定日子嘅出角。</p> : null}
+          {upcoming.length > 0 ? (
+            <div className="appearance-grid">
+              {upcoming.map((item) => (
+                <article className="card appearance-card" key={item.characterId}>
+                  <h3>{item.name}</h3>
+                  <p className="appearance-count">{appearanceCountdown(item.days)}</p>
+                </article>
+              ))}
+            </div>
+          ) : null}
+          {residual.length > 0 ? (
             <details className="list-block">
-              <summary>已過去的出角</summary>
+              <summary>舊出角紀錄</summary>
+              <p className="muted">
+                呢啲係以前手動新增、而角色卡未有相同完整日期嘅紀錄。唔會出現喺即將出角，亦唔會再提醒。資料仍然保留，可以喺度刪除。
+              </p>
               <div className="stack">
-                {past.map((item) => (
-                  <AppearanceRow
-                    key={item.id}
-                    item={item}
-                    name={characterName(data.characters, item.characterId)}
-                    onEdit={() => setEditing(item)}
-                    onDelete={() => ask('刪除出角？', '這筆行程會從儀表板移除。', () => deleteAppearance(item.id))}
-                  />
+                {residual.map((item) => (
+                  <article key={item.id}>
+                    <strong>{item.title}</strong>
+                    <p className="muted">
+                      {formatDisplayDate(item.eventDate)}
+                      {item.characterId ? ` · ${characterName(data.characters, item.characterId)}` : ''}
+                    </p>
+                    <div className="row-actions">
+                      <button
+                        className="btn danger"
+                        type="button"
+                        onClick={() => ask('刪除舊出角紀錄？', '呢筆手動紀錄會從備份入面移除。角色卡唔會受影響。', () => deleteAppearance(item.id))}
+                      >
+                        刪除
+                      </button>
+                    </div>
+                  </article>
                 ))}
               </div>
             </details>
           ) : null}
         </section>
       </div>
-      {editing ? (
-        <AppearanceForm
-          initial={editing === 'new' ? null : editing}
-          onClose={() => setEditing(null)}
-          onSubmit={async (draft) => {
-            await saveAppearance(draft, editing === 'new' ? undefined : editing)
-            setEditing(null)
-          }}
-        />
-      ) : null}
       {dialog}
     </>
   )
 }
 
-function AppearanceRow({
-  item,
-  name,
-  onEdit,
-  onDelete,
-}: {
-  item: Appearance
-  name: string
-  onEdit: () => void
-  onDelete: () => void
-}) {
-  return (
-    <article>
-      <strong>{item.title}</strong>
-      <p className="muted">
-        {formatDisplayDate(item.eventDate)} · {item.venue || '未定場地'} · {name}
-      </p>
-      {item.notes ? <p>{item.notes}</p> : null}
-      <div className="row-actions">
-        <button className="btn quiet" type="button" onClick={onEdit}>編輯</button>
-        <button className="btn danger" type="button" onClick={onDelete}>刪除</button>
-      </div>
-    </article>
-  )
-}
-
-function AppearanceForm({
-  initial,
-  onClose,
-  onSubmit,
-}: {
-  initial: Appearance | null
-  onClose: () => void
-  onSubmit: (draft: { characterId: string | null; title: string; eventDate: string; venue: string; notes: string }) => Promise<void>
-}) {
-  const { data } = useStudio()
-  const [title, setTitle] = useState(initial?.title ?? '')
-  const [eventDate, setEventDate] = useState(initial?.eventDate ?? hkDate())
-  const [venue, setVenue] = useState(initial?.venue ?? '')
-  const [notes, setNotes] = useState(initial?.notes ?? '')
-  const [characterId, setCharacterId] = useState(initial?.characterId ?? '')
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    setError(null)
-    try {
-      await onSubmit({ characterId: characterId || null, title, eventDate, venue, notes })
-    } catch (caught) {
-      setError(messageOf(caught))
-    }
-  }
-
-  return (
-    <Modal title={initial ? '編輯出角' : '新增出角'} onClose={onClose}>
-      <form onSubmit={(event) => void submit(event)}>
-        {error ? <p className="form-error">{error}</p> : null}
-        <Field label="名稱">
-          <input required value={title} onChange={(event) => setTitle(event.target.value)} autoFocus />
-        </Field>
-        <Field label="日期">
-          <input required type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} />
-        </Field>
-        <Field label="場地">
-          <input value={venue} onChange={(event) => setVenue(event.target.value)} />
-        </Field>
-        <Field label="角色（可留空）">
-          <select value={characterId} onChange={(event) => setCharacterId(event.target.value)}>
-            <option value="">不連結角色</option>
-            {sortedCharacters(data.characters).map((character) => (
-              <option key={character.id} value={character.id}>
-                {characterLabel(character)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="備註">
-          <textarea value={notes} onChange={(event) => setNotes(event.target.value)} />
-        </Field>
-        <div className="row-actions">
-          <button className="btn quiet" type="button" onClick={onClose}>取消</button>
-          <button className="btn primary" type="submit">儲存出角</button>
-        </div>
-      </form>
-    </Modal>
-  )
-}

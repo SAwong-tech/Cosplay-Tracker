@@ -7,7 +7,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.2'
 import webpush from 'npm:web-push@3.6.7'
 import { hkDate } from '../../../src/lib/dates.ts'
-import { appearanceFromDb, checklistFromDb, lensFromDb, reminderPrefsFromDb, type DbRow } from '../../../src/lib/mappers.ts'
+import { characterFromDb, checklistFromDb, lensFromDb, reminderPrefsFromDb, type DbRow } from '../../../src/lib/mappers.ts'
 import { bundlePush, collectReminders, type PushNote } from '../../../src/lib/reminders.ts'
 import type { ReminderPrefs } from '../../../src/types.ts'
 
@@ -64,17 +64,17 @@ Deno.serve(async (req) => {
 
 async function runDaily(admin: SupabaseClient): Promise<{ users: number; sent: number; removed: number }> {
   const today = hkDate()
-  const [subscriptions, lenses, appearances, checklistItems, settings, logs] = await Promise.all([
+  const [subscriptions, lenses, characters, checklistItems, settings, logs] = await Promise.all([
     selectAll(admin, 'push_subscriptions'),
     selectAll(admin, 'lenses'),
-    selectAll(admin, 'appearances'),
+    selectAll(admin, 'characters'),
     selectAll(admin, 'checklist_items'),
     selectAll(admin, 'reminder_settings'),
     selectAll(admin, 'notification_log'),
   ])
   const subsByUser = group(subscriptions)
   const lensesByUser = group(lenses)
-  const appearancesByUser = group(appearances)
+  const charactersByUser = group(characters)
   const tasksByUser = group(checklistItems)
   const prefsByUser = new Map<string, ReminderPrefs>()
   settings.forEach((row) => {
@@ -98,7 +98,7 @@ async function runDaily(admin: SupabaseClient): Promise<{ users: number; sent: n
       {
         today,
         lenses: (lensesByUser.get(userId) ?? []).map((row) => lensFromDb(row)).filter((row) => row.id && row.colour),
-        appearances: (appearancesByUser.get(userId) ?? []).map((row) => appearanceFromDb(row)).filter((row) => row.id && row.title),
+        characters: (charactersByUser.get(userId) ?? []).map((row) => characterFromDb(row)).filter((row) => row.id && row.name),
         checklistItems: (tasksByUser.get(userId) ?? []).map((row) => checklistFromDb(row)).filter((row) => row.id && row.label),
         prefs: prefsByUser.get(userId) ?? { lensExpiry: true, appearance: true, wig: true, lensCheck: true },
       },

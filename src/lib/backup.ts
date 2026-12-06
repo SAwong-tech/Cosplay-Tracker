@@ -2,6 +2,7 @@ import type {
   AppData,
   Appearance,
   Character,
+  CharacterPhoto,
   CharacterStatus,
   ChecklistItem,
   ContentType,
@@ -18,7 +19,7 @@ import type {
   ShoppingCategory,
 } from '../types'
 import { CONTENT_TYPE_IDS, DEFAULT_IG_TARGET } from './constants'
-import { normalizeScheduleMonth } from './dates'
+import { DRIVE_URL_ERROR, normalizeDriveUrl, normalizePlanDay, normalizeScheduleMonth, PLAN_DAY_ERROR } from './dates'
 import { emptyData, resolvePlanYear } from './domain'
 import { createId, isUuid, nowIso } from './id'
 
@@ -113,6 +114,7 @@ export function mergeData(base: AppData, incoming: AppData): AppData {
     igAssets: mergeRows(base.igAssets, incoming.igAssets),
     lenses: mergeRows(base.lenses, incoming.lenses),
     lensPhotos: mergeRows(base.lensPhotos, incoming.lensPhotos),
+    characterPhotos: mergeRows(base.characterPhotos, incoming.characterPhotos),
     appearances: mergeRows(base.appearances, incoming.appearances),
     goals: collapseGoals(mergeRows(base.goals, incoming.goals)),
   })
@@ -140,6 +142,9 @@ export function reconcile(data: AppData): AppData {
       .filter((item) => item.url || item.storagePath),
     lenses: data.lenses,
     lensPhotos: data.lensPhotos.filter((item) => lensIds.has(item.lensId) && (item.url || item.storagePath)),
+    characterPhotos: data.characterPhotos.filter(
+      (item) => characterIds.has(item.characterId) && (item.url || item.storagePath),
+    ),
     appearances: data.appearances.map((item) =>
       item.characterId && !characterIds.has(item.characterId) ? { ...item, characterId: null } : item,
     ),
@@ -171,6 +176,9 @@ function fromAppData(input: unknown): AppData {
     lensPhotos: arrayOf(record.lensPhotos)
       .map((item) => readLensPhoto(item, ids, stamp))
       .filter((item): item is LensPhoto => item !== null),
+    characterPhotos: arrayOf(record.characterPhotos)
+      .map((item) => readCharacterPhoto(item, ids, stamp))
+      .filter((item): item is CharacterPhoto => item !== null),
     appearances: arrayOf(record.appearances)
       .map((item) => readAppearance(item, ids, stamp))
       .filter((item): item is Appearance => item !== null),
@@ -200,12 +208,27 @@ function fromCharacterList(list: unknown[]): AppData {
         pick(record, ['planYear', 'plan_year', '年份']),
         parseMonth(pick(record, ['expectedMonth', 'expected_month', '預計月份', '月份'])),
       ),
+      planDay: '',
+      driveUrl: '',
       venue: text(pick(record, ['venue', '場地', '地點'])),
       isCollab: parseBool(pick(record, ['isCollab', 'is_collab', 'collab', '雙人', '雙人合作'])),
       createdAt: stamp,
       updatedAt: stamp,
     }
+    character.planDay = readPlanDay(pick(record, ['planDay', 'plan_day', '日子', '日']), character.planYear, character.expectedMonth, name)
+    character.driveUrl = readDriveUrl(pick(record, ['driveUrl', 'drive_url', 'drive', 'Google Drive', '雲端連結']), name)
     data.characters.push(character)
+    readNestedPhotos(pick(record, ['photos', '相片', 'characterPhotos'])).forEach((photo) => {
+      data.characterPhotos.push({
+        id: createId(),
+        characterId: character.id,
+        label: photo.label,
+        url: photo.url,
+        storagePath: '',
+        createdAt: stamp,
+        updatedAt: stamp,
+      })
+    })
     readNestedList(pick(record, ['shopping', '購物']), 'shopping').forEach((item, index) => {
       data.checklistItems.push({
         id: createId(),
@@ -304,6 +327,9 @@ function readCharacter(input: unknown, ids: Map<string, string>, stamp: string):
   const status = STATUSES.has(record.status as CharacterStatus) ? (record.status as CharacterStatus) : 'wishlist'
   const expectedMonth = parseMonth(record.expectedMonth)
   const storedYear = record.planYear !== undefined ? record.planYear : record.plan_year
+  const planYear = resolvePlanYear(storedYear, expectedMonth)
+  const planDayValue = record.planDay !== undefined ? record.planDay : record.plan_day
+  const driveValue = record.driveUrl !== undefined ? record.driveUrl : record.drive_url
   return {
     id: mapId(record.id, ids),
     name,
@@ -312,7 +338,9 @@ function readCharacter(input: unknown, ids: Map<string, string>, stamp: string):
     gender,
     status,
     expectedMonth,
-    planYear: resolvePlanYear(storedYear, expectedMonth),
+    planYear,
+    planDay: readPlanDay(planDayValue, planYear, expectedMonth, name),
+    driveUrl: readDriveUrl(driveValue, name),
     venue: text(record.venue),
     isCollab: record.isCollab === true,
     createdAt: text(record.createdAt) || stamp,
@@ -423,6 +451,75 @@ function readLensPhoto(input: unknown, ids: Map<string, string>, stamp: string):
     storagePath,
     createdAt: text(record.createdAt) || stamp,
     updatedAt: text(record.updatedAt) || stamp,
+  }
+}
+
+function readCharacterPhoto(input: unknown, ids: Map<string, string>, stamp: string): CharacterPhoto | null {
+  const record = asRecord(input)
+  if (!record) return null
+  const characterId = mapNullable(record.characterId, ids)
+  const url = text(record.url)
+  const storagePath = text(record.storagePath)
+  if (!characterId || (!url && !storagePath)) return null
+  if (url && !isImportableImage(url)) return null
+  return {
+    id: mapId(record.id, ids),
+    characterId,
+    label: text(record.label),
+    url,
+    storagePath,
+    createdAt: text(record.createdAt) || stamp,
+    updatedAt: text(record.updatedAt) || stamp,
+  }
+}
+
+function readNestedPhotos(value: unknown): { label: string; url: string }[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        const url = entry.trim()
+        return isImportableImage(url) ? { label: '', url } : null
+      }
+      const record = asRecord(entry)
+      if (!record) return null
+      const url = text(pick(record, ['url', '網址', 'src']))
+      if (!isImportableImage(url)) return null
+      return { label: text(pick(record, ['label', '備註', '名稱'])), url }
+    })
+    .filter((item): item is { label: string; url: string } => item !== null)
+}
+
+function readPlanDay(value: unknown, planYear: string, expectedMonth: string, name: string): string {
+  if (value === undefined || value === null || value === '') return ''
+  const raw = text(value)
+  if (!raw) return ''
+  try {
+    return normalizePlanDay(raw, planYear, expectedMonth)
+  } catch (error) {
+    const message = error instanceof Error && error.message ? error.message : PLAN_DAY_ERROR
+    throw new Error(`「${name}」${message}`)
+  }
+}
+
+function readDriveUrl(value: unknown, name: string): string {
+  if (value === undefined || value === null || value === '') return ''
+  const raw = text(value)
+  if (!raw) return ''
+  try {
+    return normalizeDriveUrl(raw)
+  } catch {
+    throw new Error(`「${name}」${DRIVE_URL_ERROR}`)
+  }
+}
+
+function isImportableImage(value: string): boolean {
+  if (value.startsWith('data:image/')) return true
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:'
+  } catch {
+    return false
   }
 }
 

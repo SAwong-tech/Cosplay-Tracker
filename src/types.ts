@@ -23,6 +23,10 @@ export interface Character {
   status: CharacterStatus
   expectedMonth: string
   planYear: string
+  /** Empty until the calendar day is confirmed. Year and month stay without it. */
+  planDay: string
+  /** One https Google Drive or Docs link. Empty when unset. */
+  driveUrl: string
   venue: string
   isCollab: boolean
   createdAt: string
@@ -90,6 +94,16 @@ export interface LensPhoto {
   updatedAt: string
 }
 
+export interface CharacterPhoto {
+  id: string
+  characterId: string
+  label: string
+  url: string
+  storagePath: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Appearance {
   id: string
   characterId: string | null
@@ -116,6 +130,7 @@ export interface AppData {
   igAssets: IgAsset[]
   lenses: Lens[]
   lensPhotos: LensPhoto[]
+  characterPhotos: CharacterPhoto[]
   appearances: Appearance[]
   goals: Goal[]
 }
@@ -140,6 +155,8 @@ export interface CharacterDraft {
   status: CharacterStatus
   expectedMonth: string
   planYear: string
+  planDay: string
+  driveUrl: string
   venue: string
   isCollab: boolean
 }
@@ -182,6 +199,13 @@ export interface LensDraft {
 
 export interface LensPhotoDraft {
   lensId: string
+  label: string
+  url: string
+  file?: File | null
+}
+
+export interface CharacterPhotoDraft {
+  characterId: string
   label: string
   url: string
   file?: File | null

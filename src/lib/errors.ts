@@ -1,8 +1,11 @@
-import { SCHEDULE_MONTH_ERROR } from './dates'
+import { DRIVE_URL_ERROR, PLAN_DAY_ERROR, SCHEDULE_MONTH_ERROR } from './dates'
 
 export function describeError(error: unknown, fallback = '同步未完成。'): string {
   const message = readMessage(error)
-  if (/checklist_items_shape_chk/.test(errorText(error))) return SCHEDULE_MONTH_ERROR
+  const detail = errorText(error)
+  if (/checklist_items_shape_chk/.test(detail)) return SCHEDULE_MONTH_ERROR
+  if (/characters_plan_day_chk/.test(detail)) return PLAN_DAY_ERROR
+  if (/characters_drive_url_chk/.test(detail)) return DRIVE_URL_ERROR
   if (/invalid login credentials/i.test(message)) return '電郵或密碼不正確。'
   if (/email not confirmed/i.test(message)) return '請先到信箱確認電郵，然後再登入。'
   if (/already registered|already been registered/i.test(message)) return '此電郵已註冊，請直接登入。'

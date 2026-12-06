@@ -2,6 +2,7 @@ import type { CharacterStatus, ContentType, LensCondition, ShoppingCategory } fr
 
 export const STORAGE_BUCKET = 'ig-assets'
 export const LENS_BUCKET = 'lens-photos'
+export const CHARACTER_BUCKET = 'character-photos'
 export const DATA_KEY = 'ccs-data-v1'
 export const SETTINGS_KEY = 'ccs-settings-v1'
 export const REMINDER_PREFS_KEY = 'ccs-reminder-prefs-v1'

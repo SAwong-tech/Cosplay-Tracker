@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterDraft, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
 import { HANDMADE_CATEGORIES, PLAN_MONTHS, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
-import { hkMonth, hkYear, monthControlValue, monthFieldValue } from '../lib/dates'
-import { monthYear, planMonth, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
+import { hkMonth, hkYear, monthControlValue, monthFieldValue, normalizePlanDay } from '../lib/dates'
+import { monthYear, planMonth, planWhenLabel, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
+import { CharacterMedia } from './CharacterMedia'
 import { messageOf, ProgressBar, useConfirm } from './ui'
 
 const STATUS_LABEL: Record<CharacterStatus, string> = {
@@ -37,8 +38,7 @@ export function CharacterCard({ character }: { character: Character }) {
         <span className="tag">{STATUS_LABEL[character.status]}</span>
       </div>
       <div className="meta">
-        <span className="tag">{character.planYear ? `${character.planYear}年` : '待定'}</span>
-        <span className="tag">{planMonth(character.expectedMonth) ? `${Number(planMonth(character.expectedMonth))}月` : '未定期份'}</span>
+        <span className="tag">{planWhenLabel(character)}</span>
         {character.version ? <span className="tag">{character.version}</span> : <span className="tag">未填版本</span>}
         <span className="tag">{character.gender === 'female' ? 'Female' : 'Male'}</span>
         <span className="tag">{character.venue || '未定場地'}</span>
@@ -69,6 +69,7 @@ export function CharacterCard({ character }: { character: Character }) {
         onSave={saveChecklistItem}
         onDelete={(id) => ask('刪除清單項目？', '此項目會從角色卡片移除，唔會改年度出片目標。', () => deleteChecklistItem(id))}
       />
+      <CharacterMedia character={character} />
       <div className="row-actions" style={{ marginTop: 12 }}>
         <EditCharacter character={character} />
         <button
@@ -77,7 +78,7 @@ export function CharacterCard({ character }: { character: Character }) {
           onClick={() =>
             ask(
               '刪除角色？',
-              '會一併刪除購物、手作／整毛同出片清單。已連結的 post 和出角會保留，但不再綁定此角色。',
+              '會一併刪除購物、手作／整毛、出片清單同參考相片。已連結的 post 和舊出角紀錄會保留，但不再綁定此角色。',
               () => deleteCharacter(character.id),
             )
           }
@@ -292,23 +293,53 @@ export function CharacterForm({
   ])
 
   function changeYear(planYear: string) {
+    setError(null)
     setDraft((current) => {
       const month = planMonth(current.expectedMonth)
+      const expectedMonth = planYear && month ? `${planYear}-${month}` : ''
       return {
         ...current,
         planYear,
-        expectedMonth: planYear && month ? `${planYear}-${month}` : planYear ? '' : '',
+        expectedMonth,
+        planDay: planYear && month ? current.planDay : '',
       }
     })
   }
 
   function changePlanMonth(month: string) {
+    setError(null)
     setDraft((current) => {
-      if (!month) return { ...current, expectedMonth: '' }
+      if (!month) return { ...current, expectedMonth: '', planDay: '' }
       const year = current.planYear || String(todayYear)
       return { ...current, planYear: year, expectedMonth: `${year}-${month}` }
     })
   }
+
+  function commitDay(value: string) {
+    if (!value.trim()) {
+      setDraft((current) => ({ ...current, planDay: '' }))
+      setError(null)
+      return
+    }
+    try {
+      const planDay = normalizePlanDay(value, draft.planYear, draft.expectedMonth)
+      setDraft((current) => ({ ...current, planDay }))
+      setError(null)
+    } catch (caught) {
+      setError(messageOf(caught))
+    }
+  }
+
+  const datePreview = (() => {
+    try {
+      return planWhenLabel({
+        ...draft,
+        planDay: normalizePlanDay(draft.planDay, draft.planYear, draft.expectedMonth),
+      })
+    } catch {
+      return planWhenLabel({ ...draft, planDay: '' })
+    }
+  })()
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -386,6 +417,35 @@ export function CharacterForm({
             ))}
           </select>
         </label>
+        <label className="field">
+          <span>日子（可留空）</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="done"
+            maxLength={10}
+            placeholder="例如 15"
+            aria-label="日子"
+            value={draft.planDay}
+            onChange={(event) => {
+              const value = event.target.value
+              setDraft((current) => ({ ...current, planDay: value }))
+              setError(null)
+            }}
+            onBlur={(event) => commitDay(event.target.value)}
+          />
+        </label>
+        <p className="muted">未確定日子可以留空。清除日子唔會清走年份同月份。顯示：{datePreview}</p>
+        {draft.planDay ? (
+          <div className="row-actions">
+            <button className="btn quiet" type="button" onClick={() => commitDay('')}>
+              清除日子
+            </button>
+          </div>
+        ) : null}
         <label className="field">
           <span>場地</span>
           <input value={draft.venue} onChange={(event) => setDraft({ ...draft, venue: event.target.value })} />

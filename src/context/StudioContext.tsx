@@ -8,6 +8,8 @@ import type {
   AssetDraft,
   Character,
   CharacterDraft,
+  CharacterPhoto,
+  CharacterPhotoDraft,
   ChecklistDraft,
   ChecklistItem,
   ConnectionSettings,
@@ -22,8 +24,8 @@ import type {
   ReminderPrefs,
 } from '../types'
 import { mergeData, parseBackup, readReminderPrefs, serializeBackup } from '../lib/backup'
-import { LENS_BUCKET, STORAGE_BUCKET } from '../lib/constants'
-import { diffDays, hkDate, normalizeScheduleMonth, SCHEDULE_MONTH_ERROR } from '../lib/dates'
+import { CHARACTER_BUCKET, LENS_BUCKET, STORAGE_BUCKET } from '../lib/constants'
+import { diffDays, hkDate, normalizeDriveUrl, normalizePlanDay, normalizeScheduleMonth, SCHEDULE_MONTH_ERROR } from '../lib/dates'
 import {
   countRecords,
   deleteInData,
@@ -78,6 +80,8 @@ interface StudioContextValue {
   deleteLens: (id: string) => Promise<void>
   saveLensPhoto: (draft: LensPhotoDraft) => Promise<void>
   deleteLensPhoto: (id: string) => Promise<void>
+  saveCharacterPhoto: (draft: CharacterPhotoDraft) => Promise<void>
+  deleteCharacterPhoto: (id: string) => Promise<void>
   saveAppearance: (draft: AppearanceDraft, existing?: Appearance) => Promise<void>
   deleteAppearance: (id: string) => Promise<void>
   saveGoal: (year: number, igTarget: number) => Promise<void>
@@ -291,6 +295,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (planYear && !isPlanYear(planYear)) throw new Error('年份要係 2000 至 2100，或者揀待定。')
     const month = planMonth(draft.expectedMonth)
     const expectedMonth = planYear && month ? `${planYear}-${month}` : planYear ? '' : draft.expectedMonth
+    const planDay = normalizePlanDay(draft.planDay, planYear, expectedMonth)
+    const driveUrl = normalizeDriveUrl(draft.driveUrl)
     const existing = existingId ? dataRef.current.characters.find((item) => item.id === existingId) : undefined
     const now = nowIso()
     const row: Character = {
@@ -302,6 +308,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       status: draft.status,
       expectedMonth,
       planYear,
+      planDay,
+      driveUrl,
       venue: draft.venue.trim(),
       isCollab: draft.isCollab,
       createdAt: existing?.createdAt ?? now,
@@ -480,6 +488,51 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (storagePath && clientRef.current) {
         await clientRef.current.storage.from(LENS_BUCKET).remove([storagePath])
+      }
+      throw error
+    }
+  }
+
+  async function saveCharacterPhoto(draft: CharacterPhotoDraft) {
+    const character = dataRef.current.characters.find((item) => item.id === draft.characterId)
+    if (!character) throw new Error('找不到這個角色。')
+    let url = draft.url.trim()
+    let storagePath = ''
+    const id = createId()
+    const now = nowIso()
+    if (url && !isSafeUrl(url)) throw new Error('圖片網址需要是 http 或 https 連結。')
+    if (draft.file) {
+      const blob = await compressImage(draft.file)
+      if (modeRef.current === 'local') {
+        url = await blobToDataUrl(blob)
+      } else {
+        const client = clientRef.current
+        const userId = sessionRef.current?.user.id
+        if (!client || !userId) throw new Error('請先在設定登入，再上傳圖片。')
+        storagePath = `${userId}/${id}.jpg`
+        const { error } = await client.storage.from(CHARACTER_BUCKET).upload(storagePath, blob, {
+          contentType: 'image/jpeg',
+          upsert: false,
+        })
+        if (error) throw new Error(describeError(error))
+        url = ''
+      }
+    }
+    if (!url && !storagePath) throw new Error('請選擇圖片。')
+    const row: CharacterPhoto = {
+      id,
+      characterId: character.id,
+      label: draft.label.trim(),
+      url,
+      storagePath,
+      createdAt: now,
+      updatedAt: now,
+    }
+    try {
+      await commit('characterPhotos', 'upsert', row)
+    } catch (error) {
+      if (storagePath && clientRef.current) {
+        await clientRef.current.storage.from(CHARACTER_BUCKET).remove([storagePath])
       }
       throw error
     }
@@ -782,6 +835,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     deleteLens: (id) => commit('lenses', 'delete', { id }),
     saveLensPhoto,
     deleteLensPhoto: (id) => commit('lensPhotos', 'delete', { id }),
+    saveCharacterPhoto,
+    deleteCharacterPhoto: (id) => commit('characterPhotos', 'delete', { id }),
     saveAppearance,
     deleteAppearance: (id) => commit('appearances', 'delete', { id }),
     saveGoal,
@@ -846,6 +901,7 @@ function isSafeUrl(value: string): boolean {
 async function removeStoredFiles(client: SupabaseClient, data: AppData, key: DataKey, id: string) {
   const igPaths: string[] = []
   const lensPaths: string[] = []
+  const characterPaths: string[] = []
   if (key === 'igAssets') {
     const asset = data.igAssets.find((item) => item.id === id)
     if (asset?.storagePath) igPaths.push(asset.storagePath)
@@ -864,8 +920,18 @@ async function removeStoredFiles(client: SupabaseClient, data: AppData, key: Dat
       if (photo.lensId === id && photo.storagePath) lensPaths.push(photo.storagePath)
     })
   }
+  if (key === 'characterPhotos') {
+    const photo = data.characterPhotos.find((item) => item.id === id)
+    if (photo?.storagePath) characterPaths.push(photo.storagePath)
+  }
+  if (key === 'characters') {
+    data.characterPhotos.forEach((photo) => {
+      if (photo.characterId === id && photo.storagePath) characterPaths.push(photo.storagePath)
+    })
+  }
   if (igPaths.length > 0) await client.storage.from(STORAGE_BUCKET).remove(igPaths)
   if (lensPaths.length > 0) await client.storage.from(LENS_BUCKET).remove(lensPaths)
+  if (characterPaths.length > 0) await client.storage.from(CHARACTER_BUCKET).remove(characterPaths)
 }
 
 async function functionError(error: unknown): Promise<string> {

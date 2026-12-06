@@ -152,7 +152,7 @@ export function Characters() {
       {creating ? (
         <CharacterForm
           title="新增角色"
-          initial={{ name: '', series: '', version: '', gender: 'female', status: createStatus, expectedMonth: '', planYear: String(hkYear()), venue: '', isCollab: false }}
+          initial={{ name: '', series: '', version: '', gender: 'female', status: createStatus, expectedMonth: '', planYear: String(hkYear()), planDay: '', driveUrl: '', venue: '', isCollab: false }}
           onClose={() => setCreating(false)}
           onSubmit={async (draft) => {
             await saveCharacter(draft)

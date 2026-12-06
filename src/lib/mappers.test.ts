@@ -49,6 +49,15 @@ describe('character year mapping', () => {
     expect(characterFromDb({ ...derivedRow(), plan_year: '2028' }).planYear).toBe('2028')
     expect(characterToDb({ ...derived, planYear: '' }, userId).plan_year).toBe('')
     expect(characterToDb({ ...derived, planYear: '2028' }, userId).plan_year).toBe('2028')
+    expect(derived.planDay).toBe('')
+    expect(derived.driveUrl).toBe('')
+    expect(characterFromDb({ ...derivedRow(), plan_year: '2026', plan_day: 15 }).planDay).toBe('15')
+    expect(characterFromDb({ ...derivedRow(), plan_year: '2026', expected_month: '2026-02', plan_day: 31 }).planDay).toBe('')
+    const drive = 'https://drive.google.com/drive/folders/abc'
+    expect(
+      characterToDb({ ...derived, planYear: '2026', expectedMonth: '2026-07', planDay: '15', driveUrl: drive }, userId),
+    ).toMatchObject({ plan_day: 15, drive_url: drive })
+    expect(characterToDb({ ...derived, planDay: '' }, userId).plan_day).toBeNull()
   })
 })
 

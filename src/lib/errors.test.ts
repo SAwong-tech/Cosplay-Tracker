@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SCHEDULE_MONTH_ERROR } from './dates'
+import { DRIVE_URL_ERROR, PLAN_DAY_ERROR, SCHEDULE_MONTH_ERROR } from './dates'
 import { describeError } from './errors'
 
 const postgres = 'new row for relation "checklist_items" violates check constraint "checklist_items_shape_chk"'
@@ -15,6 +15,15 @@ describe('checklist shape errors', () => {
     expect(describeError(postgrest)).toBe(SCHEDULE_MONTH_ERROR)
     expect(describeError(new Error(postgres))).toBe(SCHEDULE_MONTH_ERROR)
     expect(describeError(postgrest)).not.toMatch(/checklist_items_shape_chk|23514|Failing row/)
+  })
+
+  it('replaces character day and Drive check text with Hong Kong Chinese', () => {
+    const day = 'new row for relation "characters" violates check constraint "characters_plan_day_chk"'
+    const drive = 'new row for relation "characters" violates check constraint "characters_drive_url_chk"'
+    expect(describeError({ code: '23514', message: day, details: 'Failing row contains (31).' })).toBe(PLAN_DAY_ERROR)
+    expect(describeError({ code: '23514', message: drive, details: 'Failing row contains (notes).' })).toBe(DRIVE_URL_ERROR)
+    expect(describeError(new Error(day))).not.toMatch(/characters_plan_day_chk|Failing row/)
+    expect(describeError(new Error(drive))).not.toMatch(/characters_drive_url_chk|Failing row/)
   })
 
   it('leaves other check failures alone and passes the month error through', () => {

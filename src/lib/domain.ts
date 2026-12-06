@@ -2,6 +2,7 @@ import type {
   AppData,
   Appearance,
   Character,
+  CharacterPhoto,
   ChecklistItem,
   Goal,
   IgAsset,
@@ -13,7 +14,7 @@ import type {
 
 export type DataKey = keyof AppData
 import { CHARACTER_STATUSES, DEFAULT_IG_TARGET } from './constants'
-import { formatDisplayDate, hkDate, lensExpiry } from './dates'
+import { diffDays, formatDisplayDate, hkDate, lensExpiry, normalizePlanDay } from './dates'
 
 export interface CharacterFilters {
   genders: Array<Character['gender']>
@@ -30,6 +31,7 @@ export function emptyData(): AppData {
     igAssets: [],
     lenses: [],
     lensPhotos: [],
+    characterPhotos: [],
     appearances: [],
     goals: [],
   }
@@ -43,6 +45,7 @@ export function countRecords(data: AppData): number {
     data.igAssets.length +
     data.lenses.length +
     data.lensPhotos.length +
+    data.characterPhotos.length +
     data.appearances.length +
     data.goals.length
   )
@@ -102,18 +105,18 @@ export interface PostListWhen {
 
 /**
  * Date on a 出 post 清單 row.
- * A linked character uses the card’s 出 cos year and month, including a year with no month.
+ * A linked character uses the card’s 出 cos year and month, and the day when one is set.
  * A 待定 card stays undated even if the post has a publish date.
  * An unlinked published post falls back to publishedOn. Anything still undated sorts last.
  */
 export function postListWhen(
   post: Pick<IgPost, 'characterId' | 'status' | 'publishedOn'>,
-  characters: Pick<Character, 'id' | 'planYear' | 'expectedMonth'>[],
+  characters: PlanCharacter[],
 ): PostListWhen {
   if (post.characterId) {
     const character = characters.find((item) => item.id === post.characterId)
     if (character) {
-      const rank = planTimeRank(character)
+      const rank = postDateRank(character)
       if (rank === null) return { label: '待定', rank: null }
       return { label: planWhenLabel(character), rank }
     }
@@ -127,7 +130,7 @@ export function postListWhen(
 
 export function sortedIgPosts(
   posts: IgPost[],
-  characters: Pick<Character, 'id' | 'planYear' | 'expectedMonth'>[],
+  characters: PlanCharacter[],
   filter: 'all' | 'unpublished' | 'published',
 ): IgPost[] {
   return posts
@@ -139,13 +142,16 @@ export function sortedIgPosts(
 function publishWhen(publishedOn: string): PostListWhen | null {
   const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(publishedOn.trim())
   if (!match) return null
-  return { label: formatDisplayDate(`${match[1]}-${match[2]}-${match[3]}`), rank: Number(match[1]) * 100 + Number(match[2]) }
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  return { label: formatDisplayDate(`${match[1]}-${match[2]}-${match[3]}`), rank: year * 10000 + month * 100 + day }
 }
 
 function comparePostsByCosDate(
   left: Pick<IgPost, 'id' | 'title' | 'characterId' | 'status' | 'publishedOn'>,
   right: Pick<IgPost, 'id' | 'title' | 'characterId' | 'status' | 'publishedOn'>,
-  characters: Pick<Character, 'id' | 'planYear' | 'expectedMonth'>[],
+  characters: PlanCharacter[],
 ): number {
   const leftWhen = postListWhen(left, characters)
   const rightWhen = postListWhen(right, characters)
@@ -173,9 +179,31 @@ export function planMonth(expectedMonth: string): string {
   return match ? match[2] : ''
 }
 
-export function planWhenLabel(character: Pick<Character, 'planYear' | 'expectedMonth'>): string {
+type PlanCharacter = Pick<Character, 'id' | 'planYear' | 'expectedMonth'> & { planDay?: string }
+
+export function planDayNumber(character: { planYear: string; expectedMonth: string; planDay?: string }): number | null {
+  if (!character.planDay || !character.planDay.trim()) return null
+  try {
+    const day = normalizePlanDay(character.planDay, character.planYear, character.expectedMonth)
+    return day ? Number(day) : null
+  } catch {
+    return null
+  }
+}
+
+/** YYYY-MM-DD when the card has a real year, month, and day. Otherwise null. */
+export function planDate(character: { planYear: string; expectedMonth: string; planDay?: string }): string | null {
+  const day = planDayNumber(character)
+  const month = planMonth(character.expectedMonth)
+  if (!day || !month || !isPlanYear(character.planYear)) return null
+  return `${character.planYear}-${month}-${String(day).padStart(2, '0')}`
+}
+
+export function planWhenLabel(character: Pick<Character, 'planYear' | 'expectedMonth'> & { planDay?: string }): string {
   const year = character.planYear || monthYear(character.expectedMonth)
   const month = planMonth(character.expectedMonth)
+  const day = planDayNumber(character)
+  if (year && month && day) return `${year}年${Number(month)}月${day}日`
   if (year && month) return `${year}年${Number(month)}月`
   if (year) return `${year}年 · 未定期份`
   return '待定'
@@ -198,6 +226,13 @@ function planTimeRank(character: Pick<Character, 'planYear' | 'expectedMonth'>):
   if (!isPlanYear(character.planYear)) return null
   const month = planMonth(character.expectedMonth)
   return Number(character.planYear) * 100 + (month ? Number(month) : 0)
+}
+
+/** YYYYMMDD. A missing day is 00 so it stays in that month, after any confirmed day, and matches publish dates. */
+function postDateRank(character: { planYear: string; expectedMonth: string; planDay?: string }): number | null {
+  const monthRank = planTimeRank(character)
+  if (monthRank === null) return null
+  return monthRank * 100 + (planDayNumber(character) ?? 0)
 }
 
 export function resolvePlanYear(stored: unknown, expectedMonth: string): string {
@@ -283,6 +318,7 @@ export function withoutCharacter(data: AppData, id: string): AppData {
     appearances: data.appearances.map((item) =>
       item.characterId === id ? { ...item, characterId: null, updatedAt: stamp } : item,
     ),
+    characterPhotos: data.characterPhotos.filter((item) => item.characterId !== id),
   }
 }
 
@@ -390,7 +426,10 @@ export function groupCharactersByStatus(
   }))
 }
 
-export function matchesDirectoryQuery(character: Pick<Character, 'name' | 'version' | 'status' | 'planYear' | 'expectedMonth'>, query: string): boolean {
+export function matchesDirectoryQuery(
+  character: Pick<Character, 'name' | 'version' | 'status' | 'planYear' | 'expectedMonth'> & { planDay?: string },
+  query: string,
+): boolean {
   const needle = query.trim().toLocaleLowerCase('zh-Hant')
   if (!needle) return true
   const status = CHARACTER_STATUSES.find((item) => item.id === character.status)
@@ -402,6 +441,59 @@ export function matchesDirectoryQuery(character: Pick<Character, 'name' | 'versi
 
 export function assetsForCharacter(assets: IgAsset[], characterId: string): IgAsset[] {
   return assets.filter((asset) => asset.characterId === characterId)
+}
+
+export interface UpcomingRole {
+  characterId: string
+  name: string
+  eventDate: string
+  days: number
+}
+
+/** 今日, or 還有 N 日. Only used for a complete card date that is today or later. */
+export function appearanceCountdown(days: number): string {
+  if (days <= 0) return '今日'
+  return `還有 ${days} 日`
+}
+
+/**
+ * 即將出角 comes only from character cards with a real year, month, and day.
+ * Today and future dates in Asia/Hong_Kong, soonest first. Past dates stay off the board.
+ */
+export function upcomingRoles(characters: Character[], today: string): UpcomingRole[] {
+  const roles: UpcomingRole[] = []
+  for (const character of characters) {
+    const eventDate = planDate(character)
+    if (!eventDate || eventDate < today) continue
+    roles.push({
+      characterId: character.id,
+      name: characterLabel(character),
+      eventDate,
+      days: diffDays(today, eventDate),
+    })
+  }
+  return roles.sort(
+    (left, right) =>
+      left.eventDate.localeCompare(right.eventDate) ||
+      left.name.localeCompare(right.name, 'zh-Hant') ||
+      left.characterId.localeCompare(right.characterId),
+  )
+}
+
+/**
+ * Manual appearance rows that are not the same character and the same complete card date.
+ * Matching rows stay in the backup and are not shown, so the card date is the only board entry.
+ * Unmatched rows are kept for the user to delete herself.
+ */
+export function residualAppearances(items: Appearance[], characters: Character[]): Appearance[] {
+  return items
+    .filter((item) => {
+      if (!item.characterId) return true
+      const character = characters.find((row) => row.id === item.characterId)
+      const date = character ? planDate(character) : null
+      return date !== item.eventDate
+    })
+    .sort((left, right) => left.eventDate.localeCompare(right.eventDate) || left.title.localeCompare(right.title, 'zh-Hant'))
 }
 
 export function upcomingAppearances(items: Appearance[], today: string): Appearance[] {
@@ -430,6 +522,8 @@ export function upsertInData(data: AppData, key: DataKey, row: { id: string }): 
       return { ...data, lenses: upsertRow(data.lenses, row as Lens) }
     case 'lensPhotos':
       return { ...data, lensPhotos: upsertRow(data.lensPhotos, row as LensPhoto) }
+    case 'characterPhotos':
+      return { ...data, characterPhotos: upsertRow(data.characterPhotos, row as CharacterPhoto) }
     case 'appearances':
       return { ...data, appearances: upsertRow(data.appearances, row as Appearance) }
     case 'goals':
@@ -457,6 +551,8 @@ export function deleteInData(data: AppData, key: DataKey, id: string): AppData {
       }
     case 'lensPhotos':
       return { ...data, lensPhotos: data.lensPhotos.filter((item) => item.id !== id) }
+    case 'characterPhotos':
+      return { ...data, characterPhotos: data.characterPhotos.filter((item) => item.id !== id) }
     case 'appearances':
       return { ...data, appearances: data.appearances.filter((item) => item.id !== id) }
     case 'goals':
