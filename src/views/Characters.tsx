@@ -3,7 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterStatus, Gender } from '../types'
 import { CHARACTER_STATUSES } from '../lib/constants'
 import { hkYear } from '../lib/dates'
-import { characterLabel, directoryCharacters, listedPlanYears, matchesCharacterFilters, matchesPlanYear } from '../lib/domain'
+import { characterLabel, compareCharactersByPlan, directoryCharacters, listedPlanYears, matchesCharacterFilters, matchesPlanYear, planWhenLabel } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { CharacterCard, CharacterForm } from '../components/CharacterCard'
 import { EmptyState } from '../components/ui'
@@ -23,7 +23,7 @@ export function Characters() {
   const inYear = data.characters.filter((character) => matchesPlanYear(character, year))
   const visible = inYear
     .filter((character) => character.status === status && matchesCharacterFilters(character, data.checklistItems, filters))
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.name.localeCompare(right.name, 'zh-Hant'))
+    .sort(compareCharactersByPlan)
   const opened = data.characters.find((character) => character.id === openedId) ?? null
   const yearLabel = year === 'all' ? '全部年份' : year === 'unset' ? '待定' : year
 
@@ -33,7 +33,7 @@ export function Characters() {
 
   return (
     <>
-      <PageIntro title="角色管理中心" lede="由靈感到完結。可以按年份睇卡片和名單，未揀年份的留在待定。點名稱打開完整卡片。每張卡片有年份、版本、場地、購物、手作整毛同出片清單。" />
+      <PageIntro title="角色管理中心" lede="由靈感到完結。每張卡片可以揀年份同月份，卡片同名單都由最近的年份月份排起，待定放在後面。點名稱打開完整卡片。每張卡片有年份、月份、版本、場地、購物、手作整毛同出片清單。" />
       <YearSwitch year={year} onYear={setYear} characters={data.characters} />
       <div className="segment" role="tablist" aria-label="角色狀態">
         {CHARACTER_STATUSES.map((item) => {
@@ -98,7 +98,6 @@ export function Characters() {
       {creating ? (
         <CharacterForm
           title="新增角色"
-          trackMonthYear
           initial={{ name: '', series: '', version: '', gender: 'female', status, expectedMonth: '', planYear: String(hkYear()), venue: '', isCollab: false }}
           onClose={() => setCreating(false)}
           onSubmit={async (draft) => {
@@ -157,7 +156,7 @@ function CharacterDirectory({
   const needle = query.trim().toLocaleLowerCase('zh-Hant')
   const listed = directoryCharacters(characters).filter((character) => {
     if (!needle) return true
-    const haystack = `${character.name} ${character.version} ${statusLabel(character.status)} ${character.planYear || '待定'}`.toLocaleLowerCase('zh-Hant')
+    const haystack = `${character.name} ${character.version} ${statusLabel(character.status)} ${planWhenLabel(character)}`.toLocaleLowerCase('zh-Hant')
     return haystack.includes(needle)
   })
   const groups = CHARACTER_STATUSES.map((status) => ({
@@ -168,7 +167,7 @@ function CharacterDirectory({
   return (
     <section className="directory" aria-label="角色名單">
       <h2 className="directory-title">角色名單</h2>
-      <p className="muted directory-lede">{yearLabel} · {characters.length} 個角色，依狀態排列。點名稱打開卡片。</p>
+      <p className="muted directory-lede">{yearLabel} · {characters.length} 個角色，依狀態排列，組內由最近的年份月份開始。點名稱打開卡片。</p>
       <label className="field">
         <span>搜尋名稱或版本</span>
         <input
@@ -191,7 +190,7 @@ function CharacterDirectory({
                   <li key={character.id}>
                     <button type="button" className="directory-row" onClick={() => onOpen(character.id)}>
                       <span className="directory-name">{characterLabel(character)}</span>
-                      <span className="tag">{character.planYear || '待定'}</span>
+                      <span className="tag">{planWhenLabel(character)}</span>
                       <span className="tag">{group.label}</span>
                     </button>
                   </li>

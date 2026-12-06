@@ -104,6 +104,38 @@ export function monthYear(expectedMonth: string): string {
   return match[1]
 }
 
+export function planMonth(expectedMonth: string): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(expectedMonth)
+  return match ? match[2] : ''
+}
+
+export function planWhenLabel(character: Pick<Character, 'planYear' | 'expectedMonth'>): string {
+  const year = character.planYear || monthYear(character.expectedMonth)
+  const month = planMonth(character.expectedMonth)
+  if (year && month) return `${year}年${Number(month)}月`
+  if (year) return `${year}年 · 未定期份`
+  return '待定'
+}
+
+export function compareCharactersByPlan(
+  left: Pick<Character, 'planYear' | 'expectedMonth' | 'name' | 'version'>,
+  right: Pick<Character, 'planYear' | 'expectedMonth' | 'name' | 'version'>,
+): number {
+  const leftRank = planTimeRank(left)
+  const rightRank = planTimeRank(right)
+  const leftDated = leftRank !== null
+  const rightDated = rightRank !== null
+  if (leftDated !== rightDated) return leftDated ? -1 : 1
+  if (leftRank !== null && rightRank !== null && leftRank !== rightRank) return rightRank - leftRank
+  return characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant')
+}
+
+function planTimeRank(character: Pick<Character, 'planYear' | 'expectedMonth'>): number | null {
+  if (!isPlanYear(character.planYear)) return null
+  const month = planMonth(character.expectedMonth)
+  return Number(character.planYear) * 100 + (month ? Number(month) : 0)
+}
+
 export function resolvePlanYear(stored: unknown, expectedMonth: string): string {
   if (stored === undefined || stored === null) return monthYear(expectedMonth)
   if (typeof stored === 'number' && Number.isInteger(stored)) {
@@ -233,7 +265,7 @@ export function directoryCharacters(characters: Character[]): Character[] {
   return characters.slice().sort((left, right) => {
     const byStatus = statusRank(left.status) - statusRank(right.status)
     if (byStatus !== 0) return byStatus
-    return characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant')
+    return compareCharactersByPlan(left, right)
   })
 }
 

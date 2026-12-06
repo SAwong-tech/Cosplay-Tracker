@@ -29,6 +29,11 @@ export const GENDERS = [
 
 export const VERSION_SUGGESTIONS = ['私服', '古風', '性轉']
 
+export const PLAN_MONTHS = Array.from({ length: 12 }, (_, index) => {
+  const id = String(index + 1).padStart(2, '0')
+  return { id, label: `${index + 1}月` }
+})
+
 export const SHOPPING_CATEGORIES: { id: ShoppingCategory; label: string }[] = [
   { id: 'costume', label: '服裝' },
   { id: 'wig', label: '假髮' },

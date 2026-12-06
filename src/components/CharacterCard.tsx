@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
 import type { Character, CharacterDraft, CharacterStatus, HandmadeCategory, ShoppingCategory } from '../types'
-import { HANDMADE_CATEGORIES, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
+import { HANDMADE_CATEGORIES, PLAN_MONTHS, SHOPPING_CATEGORIES, VERSION_SUGGESTIONS, handmadeLabel, priorityLabel, shoppingLabel } from '../lib/constants'
 import { hkMonth, hkYear } from '../lib/dates'
-import { monthYear, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
+import { planMonth, planYearChoices, prepChecklist, prepPercent } from '../lib/domain'
 import { messageOf, ProgressBar, useConfirm } from './ui'
 
 const STATUS_LABEL: Record<CharacterStatus, string> = {
@@ -37,10 +37,10 @@ export function CharacterCard({ character }: { character: Character }) {
         <span className="tag">{STATUS_LABEL[character.status]}</span>
       </div>
       <div className="meta">
-        <span className="tag">{character.planYear || '待定'}</span>
+        <span className="tag">{character.planYear ? `${character.planYear}年` : '待定'}</span>
+        <span className="tag">{planMonth(character.expectedMonth) ? `${Number(planMonth(character.expectedMonth))}月` : '未定期份'}</span>
         {character.version ? <span className="tag">{character.version}</span> : <span className="tag">未填版本</span>}
         <span className="tag">{character.gender === 'female' ? 'Female' : 'Male'}</span>
-        <span className="tag">{character.expectedMonth || '未定期份'}</span>
         <span className="tag">{character.venue || '未定場地'}</span>
         {character.isCollab ? <span className="tag gold">雙人合作 with frd</span> : null}
       </div>
@@ -267,32 +267,35 @@ function EditCharacter({ character }: { character: Character }) {
 export function CharacterForm({
   title,
   initial,
-  trackMonthYear = false,
   onClose,
   onSubmit,
 }: {
   title: string
   initial: CharacterDraft
-  trackMonthYear?: boolean
   onClose: () => void
   onSubmit: (draft: CharacterDraft) => Promise<void>
 }) {
   const [draft, setDraft] = useState(initial)
-  const [yearTouched, setYearTouched] = useState(!trackMonthYear)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const todayYear = hkYear()
 
-  function changeMonth(expectedMonth: string) {
+  function changeYear(planYear: string) {
     setDraft((current) => {
-      const previous = monthYear(current.expectedMonth)
-      const next = monthYear(expectedMonth)
-      const follow = trackMonthYear ? !yearTouched : current.planYear !== '' && current.planYear === previous
+      const month = planMonth(current.expectedMonth)
       return {
         ...current,
-        expectedMonth,
-        planYear: follow && next ? next : current.planYear,
+        planYear,
+        expectedMonth: planYear && month ? `${planYear}-${month}` : planYear ? '' : '',
       }
+    })
+  }
+
+  function changePlanMonth(month: string) {
+    setDraft((current) => {
+      if (!month) return { ...current, expectedMonth: '' }
+      const year = current.planYear || String(todayYear)
+      return { ...current, planYear: year, expectedMonth: `${year}-${month}` }
     })
   }
 
@@ -352,13 +355,7 @@ export function CharacterForm({
         </label>
         <label className="field">
           <span>年份</span>
-          <select
-            value={draft.planYear}
-            onChange={(event) => {
-              setYearTouched(true)
-              setDraft({ ...draft, planYear: event.target.value })
-            }}
-          >
+          <select value={draft.planYear} onChange={(event) => changeYear(event.target.value)}>
             <option value="">待定</option>
             {planYearChoices(draft.planYear, todayYear).map((year) => (
               <option key={year} value={year}>
@@ -368,8 +365,15 @@ export function CharacterForm({
           </select>
         </label>
         <label className="field">
-          <span>預計月份</span>
-          <input type="month" value={draft.expectedMonth} onChange={(event) => changeMonth(event.target.value)} />
+          <span>月份</span>
+          <select value={planMonth(draft.expectedMonth)} onChange={(event) => changePlanMonth(event.target.value)}>
+            <option value="">待定</option>
+            {PLAN_MONTHS.map((month) => (
+              <option key={month.id} value={month.id}>
+                {month.label}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="field">
           <span>場地</span>

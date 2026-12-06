@@ -29,6 +29,7 @@ import {
   deleteInData,
   emptyData,
   isPlanYear,
+  planMonth,
   upsertInData,
   type DataKey,
 } from '../lib/domain'
@@ -288,6 +289,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (!name) throw new Error('請填寫角色名稱。')
     const planYear = draft.planYear.trim()
     if (planYear && !isPlanYear(planYear)) throw new Error('年份要係 2000 至 2100，或者揀待定。')
+    const month = planMonth(draft.expectedMonth)
+    const expectedMonth = planYear && month ? `${planYear}-${month}` : planYear ? '' : draft.expectedMonth
     const existing = existingId ? dataRef.current.characters.find((item) => item.id === existingId) : undefined
     const now = nowIso()
     const row: Character = {
@@ -297,7 +300,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       version: draft.version.trim(),
       gender: draft.gender,
       status: draft.status,
-      expectedMonth: draft.expectedMonth,
+      expectedMonth,
       planYear,
       venue: draft.venue.trim(),
       isCollab: draft.isCollab,
