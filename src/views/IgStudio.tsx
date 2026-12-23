@@ -3,7 +3,7 @@ import { useStudio } from '../context/StudioContext'
 import type { Character, ContentType, IgPost } from '../types'
 import { CONTENT_TYPES, contentLabel } from '../lib/constants'
 import { hkDate } from '../lib/dates'
-import { characterLabel, isPublishedPost, postListWhen, sortedCharacters, sortedIgPosts, statusForListState } from '../lib/domain'
+import { characterLabel, charactersForPostLink, isPublishedPost, postListWhen, sortedIgPosts, statusForListState } from '../lib/domain'
 import { PageIntro } from '../components/Layout'
 import { EmptyState, Field, Modal, messageOf, useConfirm } from '../components/ui'
 
@@ -246,7 +246,7 @@ function CharacterLinkField({
     <Field label="角色（可留空）">
       <select aria-label="連結角色" value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">不連結角色</option>
-        {sortedCharacters(characters).map((character) => (
+        {charactersForPostLink(characters, value || null).map((character) => (
           <option key={character.id} value={character.id}>
             {characterOption(character)}
           </option>

@@ -374,6 +374,13 @@ export function sortedCharacters(characters: Character[]): Character[] {
   return characters.slice().sort((left, right) => characterLabel(left).localeCompare(characterLabel(right), 'zh-Hant'))
 }
 
+/** Characters a 出 post 清單 row may newly link: 已出待出片 only, plus the card already on this post. */
+export function charactersForPostLink(characters: Character[], currentCharacterId: string | null = null): Character[] {
+  return sortedCharacters(
+    characters.filter((character) => character.status === 'cosplayed' || character.id === currentCharacterId),
+  )
+}
+
 function statusRank(status: Character['status']): number {
   const index = CHARACTER_STATUSES.findIndex((item) => item.id === status)
   return index === -1 ? CHARACTER_STATUSES.length : index
