@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useStudio } from '../context/StudioContext'
-import type { ContentType, IgPost } from '../types'
+import type { Character, ContentType, IgPost } from '../types'
 import { CONTENT_TYPES, contentLabel } from '../lib/constants'
 import { hkDate } from '../lib/dates'
 import { characterLabel, isPublishedPost, postListWhen, sortedCharacters, sortedIgPosts, statusForListState } from '../lib/domain'
@@ -187,20 +187,11 @@ function PostDetail({ post, onClose, onToggle }: { post: IgPost; onClose: () => 
         </button>
         <p className="muted" style={{ margin: 0 }}>{published ? '已出 post' : '未出 post'}</p>
       </div>
-      <Field label="角色（可留空）">
-        <select
-          aria-label="連結角色"
-          value={post.characterId ?? ''}
-          onChange={(event) => void patch({ characterId: event.target.value || null })}
-        >
-          <option value="">不連結角色</option>
-          {sortedCharacters(data.characters).map((character) => (
-            <option key={character.id} value={character.id}>
-              {characterOption(character)}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <CharacterLinkField
+        characters={data.characters}
+        value={post.characterId ?? ''}
+        onChange={(characterId) => void patch({ characterId: characterId || null })}
+      />
       <div className="pill-row" style={{ marginBottom: 12 }} role="group" aria-label="內容類型">
         {CONTENT_TYPES.map((type) => (
           <button
@@ -242,9 +233,33 @@ function PostDetail({ post, onClose, onToggle }: { post: IgPost; onClose: () => 
   )
 }
 
+function CharacterLinkField({
+  characters,
+  value,
+  onChange,
+}: {
+  characters: Character[]
+  value: string
+  onChange: (characterId: string) => void
+}) {
+  return (
+    <Field label="角色（可留空）">
+      <select aria-label="連結角色" value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">不連結角色</option>
+        {sortedCharacters(characters).map((character) => (
+          <option key={character.id} value={character.id}>
+            {characterOption(character)}
+          </option>
+        ))}
+      </select>
+    </Field>
+  )
+}
+
 function PostForm({ onClose }: { onClose: () => void }) {
-  const { savePost } = useStudio()
+  const { data, savePost } = useStudio()
   const [title, setTitle] = useState('')
+  const [characterId, setCharacterId] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   async function submit(event: FormEvent) {
@@ -252,7 +267,7 @@ function PostForm({ onClose }: { onClose: () => void }) {
     setError(null)
     try {
       await savePost({
-        characterId: null,
+        characterId: characterId || null,
         title,
         status: 'unshot',
         contentTypes: [],
@@ -272,7 +287,8 @@ function PostForm({ onClose }: { onClose: () => void }) {
         <Field label="標題">
           <input required value={title} onChange={(event) => setTitle(event.target.value)} autoFocus />
         </Field>
-        <p className="muted">加入後撳這一行，就可以揀角色同類型。</p>
+        <CharacterLinkField characters={data.characters} value={characterId} onChange={setCharacterId} />
+        <p className="muted">可以不連結角色，用來放合作相。類型可以之後撳這一行再揀。</p>
         <div className="row-actions">
           <button className="btn quiet" type="button" onClick={onClose}>
             取消
