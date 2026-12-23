@@ -69,7 +69,8 @@ export function Modal({
       backdrop.style.top = `${viewport.offsetTop}px`
       backdrop.style.height = `${viewport.height}px`
       backdrop.style.bottom = 'auto'
-      backdrop.classList.toggle('keyboard-open', window.innerHeight - viewport.height > 120)
+      const keyboardOpen = window.innerHeight - viewport.height > 120 || viewport.height < 560
+      backdrop.classList.toggle('keyboard-open', keyboardOpen)
     }
 
     sync()
