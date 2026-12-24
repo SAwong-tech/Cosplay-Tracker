@@ -1,8 +1,11 @@
 // Daily Colour Con / 出角 / 整毛 reminders, plus a signed-in test push.
 // Deploy with verify_jwt disabled (see supabase/config.toml). The handler
-// accepts the project secret key for the cron job, or a user JWT for
-// { "action": "test" } and { "action": "vapid-public-key" }.
-// Never put the secret key, service_role key, or VAPID private key in the app.
+// accepts a cron token stored in public.push_runtime, the project secret
+// key, or a user JWT for { "action": "test" } and { "action": "vapid-public-key" }.
+// If VAPID_* Edge Function secrets are missing, the function creates the
+// key pair once and stores it in public.push_runtime. The browser cannot
+// read that table. Never put the secret key, service_role key, cron token,
+// or VAPID private key in the app.
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.2'
 import webpush from 'npm:web-push@3.6.7'
@@ -14,7 +17,23 @@ import type { ReminderPrefs } from '../../../src/types.ts'
 const HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-ccs-cron-token',
+}
+
+const DEFAULT_VAPID_SUBJECT = 'https://sawong-tech.github.io/Cosplay-Tracker/'
+const RUNTIME_ID = 'default'
+
+interface PushRuntime {
+  vapidPublicKey: string
+  vapidPrivateKey: string
+  vapidSubject: string
+  cronToken: string
+}
+
+interface VapidDetails {
+  subject: string
+  publicKey: string
+  privateKey: string
 }
 
 Deno.serve(async (req) => {
@@ -26,14 +45,18 @@ Deno.serve(async (req) => {
 
   const body = req.method === 'GET' ? {} : await readJson(req)
   const action = typeof body.action === 'string' ? body.action : req.method === 'GET' ? 'vapid-public-key' : 'run'
+  const runtime = await loadRuntime(admin)
 
   if (action === 'vapid-public-key') {
     const userId = await userIdFrom(req)
-    if (!userId && !isSecret(req)) return json({ error: '請先登入。' }, 401)
-    return json({ vapidPublicKey: Deno.env.get('VAPID_PUBLIC_KEY')?.trim() ?? '' })
+    if (!userId && !(await isCronCaller(req, runtime))) return json({ error: '請先登入。' }, 401)
+    const vapid = await ensureVapid(admin, runtime)
+    return json({ vapidPublicKey: vapid?.publicKey ?? '' })
   }
 
-  if (!configureVapid()) return json({ error: '尚未設定 VAPID_PUBLIC_KEY、VAPID_PRIVATE_KEY 和 VAPID_SUBJECT。' }, 503)
+  const vapid = await ensureVapid(admin, runtime)
+  if (!vapid) return json({ error: '尚未準備 VAPID 金鑰。請先套用 push_runtime migration。' }, 503)
+  webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey)
 
   if (action === 'test') {
     const userId = await userIdFrom(req)
@@ -50,7 +73,7 @@ Deno.serve(async (req) => {
   }
 
   if (action !== 'run') return json({ error: '不認識這個動作。' }, 400)
-  if (!isSecret(req)) return json({ error: '每日提醒只接受專案 secret key。' }, 401)
+  if (!(await isCronCaller(req, runtime))) return json({ error: '每日提醒只接受排程權杖或專案 secret key。' }, 401)
 
   try {
     const result = await runDaily(admin)
@@ -210,13 +233,90 @@ function text(row: DbRow, key: string): string {
   return typeof value === 'string' ? value : ''
 }
 
-function configureVapid(): boolean {
-  const subject = Deno.env.get('VAPID_SUBJECT')?.trim() ?? ''
+async function loadRuntime(admin: SupabaseClient): Promise<PushRuntime | null> {
+  const { data, error } = await admin
+    .from('push_runtime')
+    .select('vapid_public_key, vapid_private_key, vapid_subject, cron_token')
+    .eq('id', RUNTIME_ID)
+    .maybeSingle()
+  if (error || !data) return null
+  const row = data as DbRow
+  return {
+    vapidPublicKey: text(row, 'vapid_public_key'),
+    vapidPrivateKey: text(row, 'vapid_private_key'),
+    vapidSubject: text(row, 'vapid_subject') || DEFAULT_VAPID_SUBJECT,
+    cronToken: text(row, 'cron_token'),
+  }
+}
+
+async function ensureVapid(admin: SupabaseClient, runtime: PushRuntime | null): Promise<VapidDetails | null> {
+  const fromEnv = envVapid()
+  if (fromEnv) return fromEnv
+  if (runtime?.vapidPublicKey && runtime.vapidPrivateKey) {
+    return {
+      subject: envSubject() || runtime.vapidSubject || DEFAULT_VAPID_SUBJECT,
+      publicKey: runtime.vapidPublicKey,
+      privateKey: runtime.vapidPrivateKey,
+    }
+  }
+  if (!runtime) return null
+
+  const generated = generateVapid()
+  if (!generated) return null
+  const subject = envSubject() || runtime.vapidSubject || DEFAULT_VAPID_SUBJECT
+  const { error } = await admin
+    .from('push_runtime')
+    .update({
+      vapid_public_key: generated.publicKey,
+      vapid_private_key: generated.privateKey,
+      vapid_subject: subject,
+    })
+    .eq('id', RUNTIME_ID)
+    .is('vapid_private_key', null)
+  if (error) {
+    console.error('vapid store failed')
+    return null
+  }
+
+  const stored = await loadRuntime(admin)
+  if (!stored?.vapidPublicKey || !stored.vapidPrivateKey) return null
+  return {
+    subject: envSubject() || stored.vapidSubject || DEFAULT_VAPID_SUBJECT,
+    publicKey: stored.vapidPublicKey,
+    privateKey: stored.vapidPrivateKey,
+  }
+}
+
+function envVapid(): VapidDetails | null {
   const publicKey = Deno.env.get('VAPID_PUBLIC_KEY')?.trim() ?? ''
   const privateKey = Deno.env.get('VAPID_PRIVATE_KEY')?.trim() ?? ''
-  if (!subject || !publicKey || !privateKey) return false
-  webpush.setVapidDetails(subject, publicKey, privateKey)
-  return true
+  if (!publicKey || !privateKey) return null
+  return {
+    subject: envSubject() || DEFAULT_VAPID_SUBJECT,
+    publicKey,
+    privateKey,
+  }
+}
+
+function envSubject(): string {
+  return Deno.env.get('VAPID_SUBJECT')?.trim() ?? ''
+}
+
+function generateVapid(): { publicKey: string; privateKey: string } | null {
+  try {
+    const keys = webpush.generateVAPIDKeys()
+    const publicKey = keys.publicKey?.trim() ?? ''
+    const privateKey = keys.privateKey?.trim() ?? ''
+    if (!looksLikeVapidPublicKey(publicKey) || privateKey.length < 20) return null
+    return { publicKey, privateKey }
+  } catch {
+    console.error('vapid generate failed')
+    return null
+  }
+}
+
+function looksLikeVapidPublicKey(value: string): boolean {
+  return /^[A-Za-z0-9_-]{80,200}$/.test(value)
 }
 
 function adminClient(): SupabaseClient | null {
@@ -269,6 +369,13 @@ function unique(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))]
 }
 
+async function isCronCaller(req: Request, runtime: PushRuntime | null): Promise<boolean> {
+  if (isSecret(req)) return true
+  const expected = runtime?.cronToken ?? ''
+  if (!expected) return false
+  return presented(req).some((value) => sameSecret(value, expected))
+}
+
 function isSecret(req: Request): boolean {
   const secrets = new Set(secretKeys())
   return presented(req).some((key) => secrets.has(key))
@@ -277,7 +384,17 @@ function isSecret(req: Request): boolean {
 function presented(req: Request): string[] {
   const apiKey = req.headers.get('apikey')?.trim() ?? ''
   const authorization = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim()
-  return [apiKey, authorization].filter(Boolean)
+  const cronToken = req.headers.get('x-ccs-cron-token')?.trim() ?? ''
+  return [apiKey, authorization, cronToken].filter(Boolean)
+}
+
+function sameSecret(left: string, right: string): boolean {
+  if (!left || !right || left.length !== right.length) return false
+  let diff = 0
+  for (let index = 0; index < left.length; index += 1) {
+    diff |= left.charCodeAt(index) ^ right.charCodeAt(index)
+  }
+  return diff === 0
 }
 
 async function userIdFrom(req: Request): Promise<string | null> {
