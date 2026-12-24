@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Feather } from './Icons'
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
@@ -50,6 +50,8 @@ export function Modal({
   onClose: () => void
   children: ReactNode
 }) {
+  const backdropRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
@@ -58,8 +60,36 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  useEffect(() => {
+    const viewport = window.visualViewport
+    const backdrop = backdropRef.current
+    if (!viewport || !backdrop) return
+
+    const sync = () => {
+      backdrop.style.top = `${viewport.offsetTop}px`
+      backdrop.style.height = `${viewport.height}px`
+      backdrop.style.bottom = 'auto'
+      const keyboardOpen = window.innerHeight - viewport.height > 120 || viewport.height < 560
+      backdrop.classList.toggle('keyboard-open', keyboardOpen)
+    }
+
+    sync()
+    viewport.addEventListener('resize', sync)
+    viewport.addEventListener('scroll', sync)
+    window.addEventListener('resize', sync)
+    return () => {
+      viewport.removeEventListener('resize', sync)
+      viewport.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
+      backdrop.style.top = ''
+      backdrop.style.height = ''
+      backdrop.style.bottom = ''
+      backdrop.classList.remove('keyboard-open')
+    }
+  }, [])
+
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" ref={backdropRef} onMouseDown={onClose}>
       <div
         className="modal"
         role="dialog"

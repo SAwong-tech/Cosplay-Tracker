@@ -4,6 +4,7 @@ import {
   appearanceCountdown,
   characterLabel,
   characterName,
+  charactersForPostLink,
   compareCharactersByPlan,
   directoryCharacters,
   directoryForStatus,
@@ -171,6 +172,55 @@ describe('prep, filters, and the yearly IG goal', () => {
     expect(characterName(characters, null)).toBe('未連結角色')
     expect(characterName(characters, '33333333-3333-7333-8333-333333333333')).toBe('未連結角色')
     expect(sortedCharacters(characters).map((item) => item.id)).toEqual([plain.id, antique.id])
+  })
+
+  it('offers only 已出待出片 cards when linking a post, and keeps an existing other-status link', () => {
+    const readyPlain = character({
+      id: '11111111-1111-7111-8111-111111111111',
+      name: '夏以畫',
+      version: '',
+      status: 'cosplayed',
+    })
+    const readyAntique = character({
+      id: '22222222-2222-7222-8222-222222222222',
+      name: '夏以畫',
+      version: '古風',
+      status: 'cosplayed',
+    })
+    const wishlist = character({
+      id: '33333333-3333-7333-8333-333333333333',
+      name: '一刻',
+      version: '',
+      status: 'wishlist',
+      planYear: '',
+    })
+    const preparing = character({
+      id: '44444444-4444-7444-8444-444444444444',
+      name: '子京',
+      version: '',
+      status: 'preparing',
+    })
+    const archived = character({
+      id: '55555555-5555-7555-8555-555555555555',
+      name: '光熙',
+      version: '',
+      status: 'archived',
+    })
+    const characters = [wishlist, preparing, archived, readyAntique, readyPlain]
+    expect(charactersForPostLink(characters).map((item) => item.id)).toEqual([readyPlain.id, readyAntique.id])
+    expect(charactersForPostLink(characters, preparing.id).map((item) => item.id)).toEqual([
+      preparing.id,
+      readyPlain.id,
+      readyAntique.id,
+    ])
+    expect(charactersForPostLink(characters, readyAntique.id).map((item) => item.id)).toEqual([
+      readyPlain.id,
+      readyAntique.id,
+    ])
+    expect(charactersForPostLink(characters, '99999999-9999-7999-8999-999999999999').map((item) => item.id)).toEqual([
+      readyPlain.id,
+      readyAntique.id,
+    ])
   })
 
   it('lists the directory by status tab order, then name and version', () => {

@@ -590,10 +590,22 @@ textarea { min-height: 96px; resize: vertical; }
   padding: 12px;
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
+.modal-backdrop.keyboard-open {
+  align-items: flex-end;
+  padding-bottom: 12px;
+}
+.modal-backdrop.keyboard-open .modal {
+  max-height: 100%;
+  padding: 14px 16px 14px;
+}
+.modal-backdrop.keyboard-open .modal h2 {
+  margin-bottom: 8px;
+  font-size: 22px;
+}
 .modal {
   background: #fbf8f2;
   width: min(560px, 100%);
-  max-height: min(88dvh, 860px);
+  max-height: min(100%, 860px);
   overflow: auto;
   padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
   border-bottom-left-radius: 18px;
