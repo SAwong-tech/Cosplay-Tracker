@@ -152,7 +152,7 @@ function permissionLabel(permission: NotificationPermission | 'unsupported'): st
             {isStandalone() ? ' 目前是從主畫面開啟。' : ''}
           </p>
           <p className="muted">
-            背景推送需要雲端連線（已儲存 Supabase URL 與 anon / publishable key，並且已登入），以及已部署並排程 send-reminders。本機模式仍然會在打開 App 時顯示提醒。
+            背景推送需要雲端連線（已儲存 Supabase URL 與 anon / publishable key，並且已登入），以及已部署並排程 send-reminders。登入後會向伺服器讀取公開金鑰；私鑰只留在伺服器。本機模式仍然會在打開 App 時顯示提醒。
           </p>
           <p className="muted">通知權限：{permissionLabel(permission)}。如果之前按了不允許，請到系統設定 → 通知 → Cosplay Studio 重新開啟。</p>
           <Field label="VAPID 公開金鑰（可留空，登入後會向雲端讀取）">

@@ -86,6 +86,7 @@ Migration 順序：
 3. `supabase/migrations/20261201120000_lens_photos_and_reminders.sql`（美瞳相片、狀況、提醒設定、推送訂閱）
 4. `supabase/migrations/20261206120000_character_plan_year.sql`（角色卡年份 `plan_year`。未套用之前，雲端儲存角色會失敗；本機模式唔使。呢份 migration 唔會改寫現有列。）
 5. `supabase/migrations/20261206200000_character_day_drive_photos.sql`（可選日子 `plan_day`、Google Drive 連結 `drive_url`、參考相片表 `character_photos`、私人 bucket `character-photos`。未套用之前，雲端儲存角色或相片會失敗；本機模式唔使。唔會為現有卡補日子。）
+6. `supabase/migrations/20261224100000_push_runtime.sql`（伺服器專用 `push_runtime`：資料庫產生每日排程權杖。VAPID 金鑰由 `send-reminders` 喺缺少 Edge Function secrets 時建立一次。瀏覽器、`anon`、`authenticated` 都讀唔到呢張表。）
 
 已經行過前面嘅專案，只需再行未行過嘅檔。唔好改寫舊檔。
 
@@ -237,6 +238,10 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 
 背景推送嘅去重鍵。只授予 `service_role`，瀏覽器讀唔到。同一個 `user_id` + `dedupe_key` 只會送一次。例如 `lens-soon:{id}:{expiry}`、`lens-expired:{id}:{expiry}`、`appearance-week:{id}:{date}`、`appearance-day:{id}:{date}`、`wig-start:{YYYY-MM}`、`wig-mid:{YYYY-MM}`、`lens-check:{id}:{anchor}`。
 
+### `push_runtime`
+
+單列伺服器資料。`cron_token` 由 migration 喺資料庫入面產生。`vapid_public_key` 同 `vapid_private_key` 可以留空，等 `send-reminders` 第一次需要時先建立。只授予 `service_role`，冇 `anon` / `authenticated` policy。唔好 `SELECT` 呢張表再把結果貼出嚟。
+
 ### `appearances`
 
 | 欄位 | 型別 | 說明 |
@@ -328,6 +333,7 @@ RLS：每張表 `enable row level security`。`authenticated` 只可以 `select`
 | `public/` | 圖示、manifest 用嘅 PNG、GitHub Pages `404.html` |
 | `supabase/migrations` | 資料表、索引、RLS、Storage policy |
 | `supabase/functions/send-reminders` | 每日背景推送 |
+| `supabase/schedule-reminders.sql` | 開啟 `pg_cron` / `pg_net` 並排程每日推送 |
 
 PWA 用 `vite-plugin-pwa`。Service worker 嘅 navigation fallback 係 `/Cosplay-Tracker/index.html`，並用 `importScripts` 載入 `sw-push.js`。撳通知會打開 `/Cosplay-Tracker/?open=gear`（美瞳）、`open=dashboard&focus=appearance`（出角）或 `open=gear&focus=wig`（整毛）。
 
@@ -345,24 +351,10 @@ iPhone / iPad（iOS 16.4+）要先「分享 → 加入主畫面」，再由主�
 背景推送仲要：
 
 1. 設定頁已儲存 Supabase URL 同 anon / publishable key，並且已登入。唔好用 secret / service role。
-2. 套用上面第三份 migration。
-3. 喺自己部電腦產生 VAPID 金鑰，唔好將 private key 提交：
+2. 套用上面第三份同第六份 migration。第六份會建立 `push_runtime`，並喺資料庫入面產生 `cron_token`。唔好將呢個權杖、VAPID private key、secret key 或 service role key 寫入 repo、SQL 結果、聊天或瀏覽器。
+3. 部署函式。`supabase/config.toml` 已將 `verify_jwt` 關掉，因為每日工作用資料庫產生嘅排程權杖，而唔係 user JWT。函式自己會拒絕 anon key。平台會注入 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 同 `SUPABASE_SECRET_KEYS`，唔使自己再貼一份。函式用 service role / secret key 先可以讀所有使用者嘅訂閱同 `push_runtime`；瀏覽器只會用 anon key。
 
-```bash
-npx web-push generate-vapid-keys
-```
-
-4. 喺 Supabase Dashboard → Edge Functions → Secrets 設定（只放喺伺服器）：
-
-| Secret | 說明 |
-| --- | --- |
-| `VAPID_PUBLIC_KEY` | 上一步嘅 Public Key |
-| `VAPID_PRIVATE_KEY` | 上一步嘅 Private Key。唔好寫入 repo、GitHub Actions 或瀏覽器 |
-| `VAPID_SUBJECT` | `mailto:` 你嘅電郵，例如 `mailto:you@example.com` |
-
-`SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 同新嘅 `SUPABASE_SECRET_KEYS` 由平台注入，唔使自己再貼一份。函式用 service role / secret key 先可以讀所有使用者嘅訂閱；瀏覽器只會用 anon key。
-
-5. 部署函式。`supabase/config.toml` 已將 `verify_jwt` 關掉，因為每日工作用 secret key 而唔係 user JWT。函式自己會拒絕 anon key。
+如果 Dashboard 已經有 `VAPID_PUBLIC_KEY`、`VAPID_PRIVATE_KEY`、`VAPID_SUBJECT`，函式會繼續用嗰組。如果冇，函式會建立一次 VAPID 金鑰，寫入 `push_runtime`。之後登入就可以讀公開金鑰。唔使再喺 Edge Function Secrets 手動貼 VAPID。
 
 ```bash
 supabase login
@@ -370,39 +362,37 @@ supabase link --project-ref tpiemquksgwqylfcrpgp
 supabase functions deploy send-reminders --project-ref tpiemquksgwqylfcrpgp
 ```
 
-6. Database → Extensions 開啟 `pg_cron` 同 `pg_net`。
-7. 將專案 URL 同 **secret key**（Dashboard → Settings → API Keys 入面名為 `default` 嘅 secret，或者仍然係 legacy `service_role` JWT）放進 Vault。唔好將真實 key 寫入 SQL 檔。
+冇 CLI 登入時，用可以部署 Edge Function 嘅工具上傳 `send-reminders`，並保持 `verify_jwt = false`。函式而家會由 `src/lib` 讀提醒規則，部署時要一併帶上佢 import 到嘅檔。如果部署工具唔識無副檔名嘅相對 import，就要把 `./constants` 寫成 `./constants.ts` 呢類路徑。
+
+4. 用 SQL 開啟 `pg_cron`、`pg_net`，並排程每日工作。完整語句喺 `supabase/schedule-reminders.sql`。排程讀 `push_runtime.cron_token`，唔使貼專案 secret key。每日 00:00 UTC（香港時間 08:00）。
 
 ```sql
-select vault.create_secret('https://tpiemquksgwqylfcrpgp.supabase.co', 'project_url');
-select vault.create_secret('YOUR_SUPABASE_SECRET_KEY', 'secret_key');
-```
+create extension if not exists pg_cron with schema pg_catalog;
+create extension if not exists pg_net with schema extensions;
 
-8. 用 Vault 入面嘅值排程。下面係每日 00:00 UTC（香港時間 08:00）。可以改 cron。
-
-```sql
 select cron.schedule(
   'cosplay-control-studio-reminders',
   '0 0 * * *',
   $$
   select net.http_post(
-    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/send-reminders',
+    url := 'https://tpiemquksgwqylfcrpgp.supabase.co/functions/v1/send-reminders',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
-      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'secret_key')
+      'x-ccs-cron-token', (select cron_token from public.push_runtime where id = 'default')
     ),
-    body := '{"action":"run"}'::jsonb
+    body := '{"action":"run"}'::jsonb,
+    timeout_milliseconds := 120000
   ) as request_id;
   $$
 );
 ```
 
-`pg_net` 送出前會把解密咗嘅 key 留喺 `net.http_request_queue`。任何可以登入資料庫嘅角色都睇到，所以呢個排程只可以喺你自己嘅專案用。
+`pg_net` 送出前會把權杖留喺 `net.http_request_queue`。任何可以登入資料庫嘅角色都睇到，所以呢個排程只可以喺你自己嘅專案用。
 
-9. 喺 iPhone 主畫面打開 App → 設定 → 允許通知並登記 → 傳送測試通知。測試會先喺呢部裝置顯示一則，如果已經登記，再請伺服器送一次背景推送。
+5. 喺 iPhone 主畫面打開 App → 設定 → 允許通知並登記 → 傳送測試通知。測試會先喺呢部裝置顯示一則，如果已經登記，再請伺服器送一次背景推送。
 
 登入後設定頁會向函式讀 VAPID 公開金鑰。函式未部署之前，可以將**公開**金鑰貼喺設定頁，先完成訂閱。Private key 永遠唔好貼落瀏覽器。
 
 ## English
 
-Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, reminders, and a simple Instagram post list. Opening the app shows Colour Con expiry, upcoming appearances, unfinished wig work, and a 14-day solution check. Background Web Push needs the PWA on the iOS Home Screen, notification permission, a logged-in Supabase session, VAPID secrets on the `send-reminders` Edge Function, and the daily `pg_cron` schedule documented above. Do not commit the VAPID private key or the service role key. The post list is only a title and a green or grey tick. Green means published. Tapping a row opens the character, content types, and publish date. Older `unshot`, `editing`, and `draft` rows appear as 未發佈 and still do not count toward the yearly goal. Posts can stay unlinked from a character and still count once published. Captions and IG asset controls are hidden; stored captions and `ig_assets` rows are kept and old backups still import. The character page includes a year switcher (including 全部 and 待定). The searchable name directory follows the active status tab, and a year filter narrows that same list; search only matches names in that subset. The card year menu keeps 待定 and generates options from 2024, or from the earliest year already stored on a card when that is earlier, through four years after the current Hong Kong year, plus any other year already stored on a card. A character with `expectedMonth` `2026-07` and no stored year defaults to year 2026 and month 7. Within each status tab, character cards and the name directory list the newest year and month first; characters with no year (待定) stay visible after the dated ones. Same year and month fall back to name and version. Each character card has a 出片 checklist; checking those items does not create a post, change the yearly Instagram goal, or change the character status. A card can also store an optional day, reference photos, and one pasted Google Drive or Docs https link. The day stays empty until the date is confirmed, and it is validated against the month. Upcoming appearances on the dashboard are name and countdown cards derived from cards that have a year, month, and day on or after today in Asia/Hong_Kong. Past dates, year-only, month-only, and 待定 cards stay off that board. Filling or clearing the day updates the board without a separate add form. Appearance reminders follow those card dates. Older manual appearance rows are kept; rows that do not match a complete card date remain under 舊出角紀錄 and can be deleted, and they no longer drive reminders. The post list still sorts newest first, and a confirmed day is part of that date. Unlinked published posts still fall back to their publish date; a 待定 character stays undated. Apply `20261206120000_character_plan_year.sql` and `20261206200000_character_day_drive_photos.sql` before cloud saves of characters or character photos. The new migration adds `plan_day`, `drive_url`, the `character_photos` table, and the private `character-photos` bucket. It does not backfill days. After applying it, hard-refresh the app. Redeploy `send-reminders` so background push uses the card dates. Do not put a service role key in the app. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
+Cosplay Control Studio is a personal installable PWA for characters, coloured-contact expiry, wig styling, reminders, and a simple Instagram post list. Opening the app shows Colour Con expiry, upcoming appearances, unfinished wig work, and a 14-day solution check. Background Web Push needs the PWA on the iOS Home Screen, notification permission, a logged-in Supabase session, the `send-reminders` Edge Function, and the daily `pg_cron` schedule documented above. If VAPID Edge Function secrets are missing, `send-reminders` creates the key pair once and stores it in `push_runtime`, which the browser cannot read. The daily job authenticates with a cron token generated in that table. Do not commit the VAPID private key, the cron token, or the service role key. The post list is only a title and a green or grey tick. Green means published. Tapping a row opens the character, content types, and publish date. Older `unshot`, `editing`, and `draft` rows appear as 未發佈 and still do not count toward the yearly goal. Posts can stay unlinked from a character and still count once published. Captions and IG asset controls are hidden; stored captions and `ig_assets` rows are kept and old backups still import. The character page includes a year switcher (including 全部 and 待定). The searchable name directory follows the active status tab, and a year filter narrows that same list; search only matches names in that subset. The card year menu keeps 待定 and generates options from 2024, or from the earliest year already stored on a card when that is earlier, through four years after the current Hong Kong year, plus any other year already stored on a card. A character with `expectedMonth` `2026-07` and no stored year defaults to year 2026 and month 7. Within each status tab, character cards and the name directory list the newest year and month first; characters with no year (待定) stay visible after the dated ones. Same year and month fall back to name and version. Each character card has a 出片 checklist; checking those items does not create a post, change the yearly Instagram goal, or change the character status. A card can also store an optional day, reference photos, and one pasted Google Drive or Docs https link. The day stays empty until the date is confirmed, and it is validated against the month. Upcoming appearances on the dashboard are name and countdown cards derived from cards that have a year, month, and day on or after today in Asia/Hong_Kong. Past dates, year-only, month-only, and 待定 cards stay off that board. Filling or clearing the day updates the board without a separate add form. Appearance reminders follow those card dates. Older manual appearance rows are kept; rows that do not match a complete card date remain under 舊出角紀錄 and can be deleted, and they no longer drive reminders. The post list still sorts newest first, and a confirmed day is part of that date. Unlinked published posts still fall back to their publish date; a 待定 character stays undated. Apply `20261206120000_character_plan_year.sql` and `20261206200000_character_day_drive_photos.sql` before cloud saves of characters or character photos. The new migration adds `plan_day`, `drive_url`, the `character_photos` table, and the private `character-photos` bucket. It does not backfill days. After applying it, hard-refresh the app. Redeploy `send-reminders` so background push uses the card dates. Do not put a service role key in the app. Leave the Supabase fields empty to use `localStorage`. Fill `SUPABASE_URL` and `SUPABASE_ANON_KEY` in Settings, or provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time, to sync through Supabase Auth, RLS, and Realtime. GitHub Pages must use **GitHub Actions** as the Pages source. The documented project URL is `https://tpiemquksgwqylfcrpgp.supabase.co`; the running app reads the URL and anon key only from Settings or Vite env vars.
